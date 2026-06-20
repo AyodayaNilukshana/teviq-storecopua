@@ -24,8 +24,8 @@ export async function POST(request: Request) {
         order_id: `teviq_${plan}_${cycle}_${Date.now()}`,
         order_description: `Teviq Upwork Sniper - ${plan.toUpperCase()} (${cycle})`,
         // ගෙව්වට පස්සේ කස්ටමර්ව ආයේ යවන්න ඕන ලින්ක් එක
-        success_url: `https://teviq.site/dashboard?payment=success`, 
-        cancel_url: `https://teviq.site/apps/upwork-sniper/billing`
+        success_url: `https://teviq.store/dashboard?payment=success`, 
+        cancel_url: `https://teviq.store/apps/upwork-sniper/billing`
       })
     })
 

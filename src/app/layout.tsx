@@ -6,7 +6,7 @@ const inter = Inter({ subsets: ['latin'] })
 
 // 🚀 මෙන්න මේක තමයි Viral Marketing Metadata එක
 export const metadata = {
-  metadataBase: new URL('https://teviq.site'), // ඉස්සරහට ඔයාගේ ඩොමේන් එක ගත්තම මේක දාන්න (දැනට මෙහෙම තිබ්බට කමක් නෑ)
+  metadataBase: new URL('https://teviq.store'), // ඉස්සරහට ඔයාගේ ඩොමේන් එක ගත්තම මේක දාන්න (දැනට මෙහෙම තිබ්බට කමක් නෑ)
   title: {
     default: 'Teviq | Enterprise Automation Workspace',
     template: '%s | Teviq'
