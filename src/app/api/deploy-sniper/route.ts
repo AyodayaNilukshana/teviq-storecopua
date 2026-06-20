@@ -5,12 +5,11 @@ import { createSniperClient } from '@/utils/supabase-sniper'
 export async function POST(request: Request) {
   try {
     const { targets } = await request.json()
-    const cost = targets * 100 // 1 target = 100 credits
 
     const supabaseAuth = createClient()
     const supabaseSniper = createSniperClient()
 
-    // 1. යූසර් ලොග් වෙලාද කියලා සෙකියුරිටි චෙක් එකක් කරනවා
+    // 1. යූසර්ව චෙක් කරනවා
     const { data: { session } } = await supabaseAuth.auth.getSession()
     if (!session || !session.user.email) {
       return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
@@ -18,7 +17,7 @@ export async function POST(request: Request) {
 
     const email = session.user.email
 
-    // 2. යූසර්ගේ දැනට තියෙන ක්‍රෙඩිට් ගාණ ඩේටාබේස් එකෙන් ගන්නවා
+    // 2. යූසර්ගේ දැනට තියෙන ක්‍රෙඩිට් ගාණ ගන්නවා
     const { data: profile, error: profileError } = await supabaseSniper
       .from('sniper_profiles')
       .select('available_credits')
@@ -30,14 +29,45 @@ export async function POST(request: Request) {
     }
 
     const currentCredits = profile.available_credits || 0
+    const expectedCost = targets * 100
 
-    // 3. ක්‍රෙඩිට් මදි නම් මෙතනින්ම බ්ලොක් කරනවා
-    if (currentCredits < cost) {
+    if (currentCredits < expectedCost) {
       return NextResponse.json({ error: "Insufficient credits available" }, { status: 400 })
     }
 
-    // 4. ක්‍රෙඩිට් ගාණ අඩු කරලා ඩේටාබේස් එක අප්ඩේට් කරනවා
-    const newCredits = currentCredits - cost
+    // 🔥 3. ඩේටාබේස් එකේ හැංගිලා (Locked) තියෙන ජොබ්ස් ටික අදිනවා
+    const { data: lockedJobs, error: fetchError } = await supabaseSniper
+      .from('upwork_jobs')
+      .select('id')
+      .eq('user_email', email)
+      .eq('is_unlocked', false)
+      .order('created_at', { ascending: false })
+      .limit(targets) // යූසර් ඉල්ලපු ගාණට විතරයි ගන්නේ
+
+    if (fetchError) throw fetchError;
+
+    // ඩේටාබේස් එකේ එක ජොබ් එකක්වත් හැංගිලා නැත්නම්
+    if (!lockedJobs || lockedJobs.length === 0) {
+      return NextResponse.json({ 
+        error: "No new targets acquired yet. The engine is still scanning your niche in the background. Please try again in a few minutes!" 
+      }, { status: 404 })
+    }
+
+    // ඇත්තටම හම්බවුණු ජොබ්ස් ගාණට විතරක් ක්‍රෙඩිට්ස් හදනවා
+    const actualUnlockedCount = lockedJobs.length;
+    const actualCost = actualUnlockedCount * 100;
+
+    // 🔥 4. ඒ ජොබ්ස් ටික Unlock කරනවා (is_unlocked: true)
+    const jobIds = lockedJobs.map(job => job.id);
+    const { error: unlockError } = await supabaseSniper
+      .from('upwork_jobs')
+      .update({ is_unlocked: true })
+      .in('id', jobIds);
+
+    if (unlockError) throw unlockError;
+
+    // 5. ක්‍රෙඩිට් ගාණ අඩු කරලා ඩේටාබේස් එක අප්ඩේට් කරනවා
+    const newCredits = currentCredits - actualCost
     const { error: updateError } = await supabaseSniper
       .from('sniper_profiles')
       .update({ available_credits: newCredits })
@@ -45,11 +75,11 @@ export async function POST(request: Request) {
 
     if (updateError) throw updateError
 
-    // 5. ඩැෂ්බෝඩ් එකට අලුත් ක්‍රෙඩිට් ගාණ ආපහු යවනවා
     return NextResponse.json({ 
       success: true, 
       newCredits,
-      message: `Successfully deducted ${cost} credits for ${targets} targets.`
+      unlockedCount: actualUnlockedCount,
+      message: `Successfully unlocked ${actualUnlockedCount} targets!`
     })
 
   } catch (error) {

@@ -106,6 +106,7 @@ export default function UpworkSniperApp() {
         .from('upwork_jobs')
         .select('*')
         .eq('user_email', session.user.email)
+        .eq('is_unlocked', true)
         .not('cover_letter', 'is', null) 
         .neq('cover_letter', '') 
         .order('created_at', { ascending: false })
@@ -178,7 +179,8 @@ export default function UpworkSniperApp() {
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
-      alert(`Sniper Engine Deployed Successfully!\nHunting for ${targetCount} targets. They will appear on your dashboard shortly.`);
+      alert(`Sniper Engine Deployed Successfully!\nExtracted ${data.unlockedCount} new targets.`);
+      window.location.reload();
     } catch (error: any) {
       console.error(error);
       alert(error.message || "An error occurred during deployment. Please try again.");
