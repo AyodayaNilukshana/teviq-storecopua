@@ -1,15 +1,29 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/utils/supabase'
+import { createServerClient } from '@supabase/ssr'
+import { cookies } from 'next/headers'
 import { createSniperClient } from '@/utils/supabase-sniper'
 
 export async function POST(request: Request) {
   try {
     const { targets } = await request.json()
 
-    const supabaseAuth = createClient()
+    // 1. 🔴 Server-side Supabase Client (Cookies කියවන්න පුළුවන් වෙන්න)
+    const cookieStore = cookies()
+    const supabaseAuth = createServerClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        cookies: {
+          get(name: string) {
+            return cookieStore.get(name)?.value
+          },
+        },
+      }
+    )
+
     const supabaseSniper = createSniperClient()
 
-    // 1. යූසර්ව චෙක් කරනවා
+    // 2. යූසර්ව චෙක් කරනවා
     const { data: { session } } = await supabaseAuth.auth.getSession()
     if (!session || !session.user.email) {
       return NextResponse.json({ error: "Unauthorized access" }, { status: 401 })
@@ -17,7 +31,7 @@ export async function POST(request: Request) {
 
     const email = session.user.email
 
-    // 2. යූසර්ගේ දැනට තියෙන ක්‍රෙඩිට් ගාණ ගන්නවා
+    // 3. යූසර්ගේ දැනට තියෙන ක්‍රෙඩිට් ගාණ ගන්නවා
     const { data: profile, error: profileError } = await supabaseSniper
       .from('sniper_profiles')
       .select('available_credits')
@@ -35,7 +49,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Insufficient credits available" }, { status: 400 })
     }
 
-    // 🔥 3. ඩේටාබේස් එකේ හැංගිලා (Locked) තියෙන ජොබ්ස් ටික අදිනවා
+    // 🔥 4. ඩේටාබේස් එකේ හැංගිලා (Locked) තියෙන ජොබ්ස් ටික අදිනවා
     const { data: lockedJobs, error: fetchError } = await supabaseSniper
       .from('upwork_jobs')
       .select('id')
@@ -57,7 +71,7 @@ export async function POST(request: Request) {
     const actualUnlockedCount = lockedJobs.length;
     const actualCost = actualUnlockedCount * 100;
 
-    // 🔥 4. ඒ ජොබ්ස් ටික Unlock කරනවා (is_unlocked: true)
+    // 🔥 5. ඒ ජොබ්ස් ටික Unlock කරනවා (is_unlocked: true)
     const jobIds = lockedJobs.map(job => job.id);
     const { error: unlockError } = await supabaseSniper
       .from('upwork_jobs')
@@ -66,7 +80,7 @@ export async function POST(request: Request) {
 
     if (unlockError) throw unlockError;
 
-    // 5. ක්‍රෙඩිට් ගාණ අඩු කරලා ඩේටාබේස් එක අප්ඩේට් කරනවා
+    // 6. ක්‍රෙඩිට් ගාණ අඩු කරලා ඩේටාබේස් එක අප්ඩේට් කරනවා
     const newCredits = currentCredits - actualCost
     const { error: updateError } = await supabaseSniper
       .from('sniper_profiles')
