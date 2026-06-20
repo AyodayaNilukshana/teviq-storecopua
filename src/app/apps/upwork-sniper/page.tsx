@@ -101,8 +101,8 @@ export default function UpworkSniperApp() {
         return
       }
 
-      // 5. Fetch Jobs
-      const { data: jobsData } = await supabaseSniper
+      // 🔥 5. Fetch Jobs (UPDATED: From Main DB -> supabaseAuth)
+      const { data: jobsData } = await supabaseAuth
         .from('upwork_jobs')
         .select('*')
         .eq('user_email', session.user.email)
@@ -117,17 +117,18 @@ export default function UpworkSniperApp() {
       if (jobsData) setJobs(jobsData)
       setLoading(false)
 
-      // Realtime Listener
-      const uniqueChannelName = `realtime-sniper-feed-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      // 🔥 Realtime Listener (UPDATED: From Main DB -> supabaseAuth)
+      const uniqueChannelName = `realtime-main-feed-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-      channel = supabaseSniper
+      channel = supabaseAuth
         .channel(uniqueChannelName)
         .on(
           'postgres_changes',
-          { event: 'INSERT', schema: 'public', table: 'upwork_jobs' },
+          // '*' පාවිච්චි කළේ අලුත් ජොබ්ස් Unlock වෙද්දී (UPDATE) ඒවත් අල්ලගන්න
+          { event: '*', schema: 'public', table: 'upwork_jobs' }, 
           (payload) => {
-            const newJob = payload.new
-            if (newJob.user_email === session.user.email && newJob.cover_letter) {
+           const newJob = payload.new as any;
+            if (newJob && newJob.user_email === session.user.email && newJob.cover_letter && newJob.is_unlocked) {
               setJobs((currentJobs) => {
                 if (currentJobs.some(job => job.id === newJob.id)) return currentJobs;
                 return [newJob, ...currentJobs];
@@ -145,7 +146,7 @@ export default function UpworkSniperApp() {
     return () => {
       isMounted = false; 
       if (channel) {
-        supabaseSniper.removeChannel(channel)
+        supabaseAuth.removeChannel(channel) // UPDATED
       }
     }
   }, []) 
