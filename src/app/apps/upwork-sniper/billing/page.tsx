@@ -150,7 +150,7 @@ function BillingContent() {
       formData.append("chat_id", TELEGRAM_CHAT_ID)
       formData.append("document", slipFile) 
       formData.append("caption", `💰 *New Manual Payment!*\n\n*User:* ${userEmail}\n*Plan:* ${plan.toUpperCase()}\n*Cycle:* ${cycle}\n*Amount:* $${price} *(Rs. ${lkrAmount?.toLocaleString()})*\n*Method:* Bank Transfer\n*Status:* Pending Approval\n\n[View in Database](${publicUrl})`)
-      formData.append("parse_mode", "Markdown")
+      formData.append("parse_mode", "HTML")
 
       // 🔥 NEW: Attach the Approve Button to the Telegram Message
       if (dbData && dbData.id) {
