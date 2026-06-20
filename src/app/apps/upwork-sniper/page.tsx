@@ -34,17 +34,18 @@ export default function UpworkSniperApp() {
     let channel: any;
     let isMounted = true; 
 
+    // 🔥 අපි මේක Async Function එකක් ඇතුලෙම ලියන්න ඕනේ
     const initializeDashboard = async () => {
+      // 1. Session එක ගන්නවා (කවුද ලොග් වෙලා ඉන්නේ කියලා)
       const { data: { session } } = await supabaseAuth.auth.getSession()
       
       if (!isMounted) return; 
-      
       if (!session || !session.user.email) {
         setLoading(false)
         return
       }
 
-      // 1. Check active subscription
+      // 2. Subscription එක බලනවා (Main DB)
       const { data: sub } = await supabaseAuth
         .from('user_subscriptions')
         .select('created_at, status')
@@ -53,14 +54,13 @@ export default function UpworkSniperApp() {
         .single()
 
       if (!isMounted) return; 
-
       if (!sub || sub.status !== 'active') {
         setIsExpired(true)
         setLoading(false)
         return
       }
 
-      // 2. Fetch latest transaction to see if it's Annual or Monthly
+      // 3. Expiration එක බලනවා (Sniper DB)
       const { data: latestTx } = await supabaseSniper.from('payment_transactions')
         .select('billing_cycle')
         .eq('user_email', session.user.email)
@@ -79,7 +79,7 @@ export default function UpworkSniperApp() {
         return 
       }
 
-      // 3. Fetch User Profile & Credits FIRST
+      // 4. Credits සහ Profile එක ගන්නවා (Sniper DB)
       const { data: profile } = await supabaseSniper
         .from('sniper_profiles')
         .select('*')
@@ -87,21 +87,18 @@ export default function UpworkSniperApp() {
         .single()
 
       if (!isMounted) return; 
-
-      // 🔥 FIX: Set credits even if setup is not fully complete!
       if (profile) {
         setUserProfile(profile)
         setAvailableCredits(profile.available_credits || 0)
       }
 
-      // 4. Block UI if not configured properly
       if (!profile || !profile.primary_category) {
         setNeedsSetup(true)
         setLoading(false)
         return
       }
 
-      // 🔥 5. Fetch Jobs (UPDATED: From Main DB -> supabaseAuth)
+      // 🔥 5. Jobs ටික අදිනවා (Main DB - is_unlocked: true ඒව විතරයි)
       const { data: jobsData } = await supabaseAuth
         .from('upwork_jobs')
         .select('*')
@@ -113,18 +110,16 @@ export default function UpworkSniperApp() {
         .limit(50)
       
       if (!isMounted) return; 
-
       if (jobsData) setJobs(jobsData)
       setLoading(false)
 
-      // 🔥 Realtime Listener (UPDATED: From Main DB -> supabaseAuth)
+      // 🔥 6. Realtime Listener එක (Main DB)
       const uniqueChannelName = `realtime-main-feed-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
       channel = supabaseAuth
         .channel(uniqueChannelName)
         .on(
           'postgres_changes',
-          // '*' පාවිච්චි කළේ අලුත් ජොබ්ස් Unlock වෙද්දී (UPDATE) ඒවත් අල්ලගන්න
           { event: '*', schema: 'public', table: 'upwork_jobs' }, 
           (payload) => {
            const newJob = payload.new as any;
@@ -140,18 +135,18 @@ export default function UpworkSniperApp() {
         )
         .subscribe()
     }
-    
+
+    // Function එක Run කරනවා
     initializeDashboard()
 
     return () => {
       isMounted = false; 
       if (channel) {
-        supabaseAuth.removeChannel(channel) // UPDATED
+        supabaseAuth.removeChannel(channel)
       }
     }
   }, []) 
 
-// 🔥 UPDATED: Real API Connection for Credit Deduction
   const handleConfirmDeployment = async () => {
     const cost = targetCount * 100; 
     
@@ -163,7 +158,6 @@ export default function UpworkSniperApp() {
     setIsDeployingEngine(true);
     
     try {
-      // අපේ අලුත් Backend API එකට දත්ත යවනවා
       const response = await fetch('/api/deploy-sniper', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -176,7 +170,6 @@ export default function UpworkSniperApp() {
         throw new Error(data.error || "Failed to deploy sniper");
       }
 
-      // ඩේටාබේස් එකෙන් කැපිලා ආපු නිවැරදිම ක්‍රෙඩිට් ගාණ ෆ්‍රන්ට්එන්ඩ් එකේ අප්ඩේට් කරනවා
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       

@@ -10,7 +10,7 @@ export async function POST(request: Request) {
 
     const cookieStore = await cookies()
 
-    // 🔴 මේක Main Store DB කනෙක්ෂන් එක
+    // 🔴 මේක Main Store DB කනෙක්ෂන් එක (Jobs තියෙන්නේ මේකේ!)
     const supabaseAuth = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     // 🔴 මේක Sniper DB කනෙක්ෂන් එක (Credits වලට)
     const supabaseSniper = createSniperClient()
 
-    // යූසර්ව චෙක් කරනවා
+    // යූසර්ව චෙක් කරනවා (Main DB එකෙන්)
     const { data: { session }, error: sessionError } = await supabaseAuth.auth.getSession()
     if (sessionError || !session || !session.user.email) {
       return NextResponse.json({ error: "Unauthorized access. Please log in again." }, { status: 401 })
