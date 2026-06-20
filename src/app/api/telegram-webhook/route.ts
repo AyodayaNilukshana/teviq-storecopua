@@ -5,10 +5,13 @@ import { createClient } from '@supabase/supabase-js';
 const TELEGRAM_BOT_TOKEN = "8892898131:AAFzNtpyExwoauIHN_SJ02G2YWDUsDjE23w";
 const ADMIN_CHAT_ID = "8737022311";
 
-// Database Admin Client (Webhook එකක් නිසා සෘජුවම DB එකට කතා කරන්න ඕනේ)
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL_SNIPER!;
-const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY_SNIPER!; // (Production වලදී මෙතනට SERVICE_ROLE_KEY එක පාවිච්චි කිරීම වඩා සුදුසුයි)
+// 🔥 Fix: Fallback URL for Build Time (or use existing createSniperClient)
+const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL_SNIPER || "https://placeholder-url.supabase.co";
+const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY_SNIPER || "placeholder-key"; 
 const supabaseSniper = createClient(supabaseUrl, supabaseKey);
+
+// Package Credits Map
+// ... (ෆයිල් එකේ ඉතුරු ටික එහෙම්මම තියන්න) ...
 
 // Package Credits Map
 const PLAN_CREDITS: Record<string, number> = {
