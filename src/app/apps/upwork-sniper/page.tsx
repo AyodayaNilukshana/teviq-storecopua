@@ -44,6 +44,7 @@ export default function UpworkSniperApp() {
         return
       }
 
+      // 1. Check active subscription
       const { data: sub } = await supabaseAuth
         .from('user_subscriptions')
         .select('created_at, status')
@@ -59,14 +60,26 @@ export default function UpworkSniperApp() {
         return
       }
 
+      // 2. Fetch latest transaction to see if it's Annual or Monthly
+      const { data: latestTx } = await supabaseSniper.from('payment_transactions')
+        .select('billing_cycle')
+        .eq('user_email', session.user.email)
+        .eq('status', 'approved')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .single();
+
+      const daysValid = latestTx?.billing_cycle === 'annual' ? 365 : 30;
       const purchaseDate = new Date(sub.created_at)
-      const expirationDate = new Date(purchaseDate.getTime() + 30 * 24 * 60 * 60 * 1000)
+      const expirationDate = new Date(purchaseDate.getTime() + daysValid * 24 * 60 * 60 * 1000)
+      
       if (new Date() > expirationDate) {
         setIsExpired(true)
         setLoading(false)
         return 
       }
 
+      // 3. Fetch User Profile & Credits FIRST
       const { data: profile } = await supabaseSniper
         .from('sniper_profiles')
         .select('*')
@@ -75,16 +88,20 @@ export default function UpworkSniperApp() {
 
       if (!isMounted) return; 
 
+      // 🔥 FIX: Set credits even if setup is not fully complete!
+      if (profile) {
+        setUserProfile(profile)
+        setAvailableCredits(profile.available_credits || 0)
+      }
+
+      // 4. Block UI if not configured properly
       if (!profile || !profile.primary_category) {
         setNeedsSetup(true)
         setLoading(false)
         return
       }
 
-      setUserProfile(profile)
-      // 🔥 Get user credits from profile (Default to 0 if not set)
-      setAvailableCredits(profile.available_credits || 0)
-
+      // 5. Fetch Jobs
       const { data: jobsData } = await supabaseSniper
         .from('upwork_jobs')
         .select('*')
@@ -99,6 +116,7 @@ export default function UpworkSniperApp() {
       if (jobsData) setJobs(jobsData)
       setLoading(false)
 
+      // Realtime Listener
       const uniqueChannelName = `realtime-sniper-feed-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
       channel = supabaseSniper
