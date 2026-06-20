@@ -1,25 +1,41 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { createClient } from '@/utils/supabase'
+import { createSniperClient } from '@/utils/supabase-sniper' // 🔥 ඇත්ත බිල් ටික ගන්න අලුත් කනෙක්ෂන් එක
 import Link from 'next/link'
 
 export default function Billing() {
   const [userEmail, setUserEmail] = useState<string>('')
   const [subscriptions, setSubscriptions] = useState<any[]>([])
+  const [transactions, setTransactions] = useState<any[]>([]) // 🔥 අලුත් State එක බිල් ටිකට
   const [loading, setLoading] = useState(true)
-  const supabase = createClient()
 
   useEffect(() => {
     const getBillingInfo = async () => {
+      const supabase = createClient()
+      const supabaseSniper = createSniperClient() // පේමන්ට් ඩේටාබේස් එකට කනෙක්ෂන් එක
+      
       const { data: { user } } = await supabase.auth.getUser()
+      
       if (user && user.email) {
         setUserEmail(user.email)
+        
+        // 1. Active Subscriptions ටික ගන්නවා (Main DB)
         const { data: subs } = await supabase
           .from('user_subscriptions')
           .select('*')
           .eq('user_email', user.email)
 
         if (subs) setSubscriptions(subs)
+
+        // 2. ඇත්තම Payment Transactions ටික ගන්නවා (Sniper DB)
+        const { data: txs } = await supabaseSniper
+          .from('payment_transactions')
+          .select('*')
+          .eq('user_email', user.email)
+          .order('created_at', { ascending: false }) // අලුත්ම බිල උඩින්ම පෙන්නන්න
+
+        if (txs) setTransactions(txs)
       }
       setLoading(false)
     }
@@ -27,7 +43,33 @@ export default function Billing() {
   }, [])
 
   const handleManageBilling = () => {
-    alert('To manage or cancel your subscription, please click the "Manage Membership" link found in your Gumroad email receipt.')
+    alert('To manage or change your payment method, please click the "Manage Membership" link found in your Gumroad/Crypto email receipt.')
+  }
+
+  // 🔥 අලුත් Function එක (Subscription එක Cancel කරන්න)
+  const handleCancelSubscription = async (subId: string, appName: string) => {
+    const isConfirmed = window.confirm(`Are you sure you want to cancel your ${appName} subscription? You will lose access immediately.`)
+    
+    if (!isConfirmed) return;
+
+    const supabase = createClient()
+    
+    // Status එක 'canceled' කරනවා
+    const { error } = await supabase
+      .from('user_subscriptions')
+      .update({ status: 'canceled' })
+      .eq('id', subId)
+
+    if (error) {
+      alert("Something went wrong while canceling. Please try again.")
+      console.error(error)
+    } else {
+      // UI එකෙන් එතනම අයින් කරලා පෙන්නනවා
+      setSubscriptions(currentSubs => 
+        currentSubs.map(s => s.id === subId ? { ...s, status: 'canceled' } : s)
+      )
+      alert("Your subscription has been successfully canceled.")
+    }
   }
 
   return (
@@ -41,6 +83,7 @@ export default function Billing() {
       {loading ? (
         <div className="animate-pulse flex flex-col space-y-4">
           <div className="h-32 bg-slate-100 rounded-xl w-full"></div>
+          <div className="h-64 bg-slate-100 rounded-xl w-full mt-8"></div>
         </div>
       ) : (
         <div className="space-y-12">
@@ -73,12 +116,20 @@ export default function Billing() {
                         Subscribed on: <span className="font-medium text-slate-700">{new Date(sub.created_at).toLocaleDateString()}</span>
                       </p>
                     </div>
-                    <div className="w-full md:w-auto">
+                    
+                    {/* 🔥 අලුත් බොත්තම් දෙක (Manage & Cancel) */}
+                    <div className="w-full md:w-auto flex flex-col sm:flex-row gap-3">
                       <button 
                         onClick={handleManageBilling}
-                        className="w-full md:w-auto bg-white border border-slate-300 text-slate-700 px-5 py-2 rounded-lg text-sm font-semibold hover:bg-slate-50 transition-colors shadow-sm"
+                        className="w-full sm:w-auto bg-white border border-slate-300 text-slate-700 px-5 py-2 rounded-lg text-sm font-semibold hover:bg-slate-50 transition-colors shadow-sm"
                       >
-                        Manage via Gumroad
+                        Manage Billing
+                      </button>
+                      <button 
+                        onClick={() => handleCancelSubscription(sub.id, sub.app_id)}
+                        className="w-full sm:w-auto bg-red-50 border border-red-200 text-red-600 px-5 py-2 rounded-lg text-sm font-semibold hover:bg-red-100 transition-colors shadow-sm"
+                      >
+                        Cancel Plan
                       </button>
                     </div>
                   </div>
@@ -87,36 +138,64 @@ export default function Billing() {
             )}
           </section>
 
-          {/* Payment History Placeholder */}
+          {/* 🔥 REAL Payment History Section */}
           <section>
             <h2 className="text-lg font-bold text-slate-900 mb-4">Invoice History</h2>
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 border-b border-slate-200">
-                    <th className="px-6 py-4 font-semibold">Date</th>
-                    <th className="px-6 py-4 font-semibold">Amount</th>
-                    <th className="px-6 py-4 font-semibold">Status</th>
-                    <th className="px-6 py-4 font-semibold text-right">Receipt</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {subscriptions.filter(s => s.status === 'active').length > 0 ? (
-                     <tr className="hover:bg-slate-50 transition-colors">
-                       <td className="px-6 py-4 text-sm text-slate-700">{new Date().toLocaleDateString()}</td>
-                       <td className="px-6 py-4 text-sm font-semibold text-slate-900">$4.00</td>
-                       <td className="px-6 py-4 text-sm"><span className="inline-flex items-center gap-1.5 text-green-600 font-medium"><span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>Paid</span></td>
-                       <td className="px-6 py-4 text-sm text-right font-medium text-blue-600 hover:text-blue-800 cursor-pointer">Download PDF</td>
-                     </tr>
-                  ) : (
-                    <tr>
-                      <td colSpan={4} className="px-6 py-8 text-center text-sm text-slate-400">
-                        No payment history available yet.
-                      </td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse min-w-[600px]">
+                  <thead>
+                    <tr className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500 border-b border-slate-200">
+                      <th className="px-6 py-4 font-semibold">Date</th>
+                      <th className="px-6 py-4 font-semibold">Plan / Cycle</th>
+                      <th className="px-6 py-4 font-semibold">Amount</th>
+                      <th className="px-6 py-4 font-semibold">Status</th>
+                      <th className="px-6 py-4 font-semibold text-right">Receipt</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {transactions.length > 0 ? (
+                      transactions.map((tx) => (
+                        <tr key={tx.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="px-6 py-4 text-sm text-slate-700">
+                            {new Date(tx.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="px-6 py-4 text-sm text-slate-700 capitalize">
+                            {tx.plan_name} <span className="text-xs text-slate-400 ml-1">({tx.billing_cycle})</span>
+                          </td>
+                          <td className="px-6 py-4 text-sm font-semibold text-slate-900">
+                            ${tx.amount?.toFixed(2) || '0.00'}
+                          </td>
+                          <td className="px-6 py-4 text-sm">
+                            {tx.status === 'approved' ? (
+                              <span className="inline-flex items-center gap-1.5 text-green-600 font-medium"><span className="w-1.5 h-1.5 rounded-full bg-green-500"></span>Approved</span>
+                            ) : tx.status === 'pending' ? (
+                              <span className="inline-flex items-center gap-1.5 text-amber-600 font-medium"><span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Pending</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 text-red-600 font-medium"><span className="w-1.5 h-1.5 rounded-full bg-red-500"></span>Failed</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-sm text-right font-medium">
+                            {tx.slip_url ? (
+                              <a href={tx.slip_url} target="_blank" rel="noreferrer" className="text-blue-600 hover:text-blue-800 underline">
+                                View Slip
+                              </a>
+                            ) : (
+                              <span className="text-slate-400">Digital</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      <tr>
+                        <td colSpan={5} className="px-6 py-8 text-center text-sm text-slate-400">
+                          No payment history available yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </section>
 
