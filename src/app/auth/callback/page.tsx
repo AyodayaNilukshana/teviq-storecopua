@@ -1,40 +1,50 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/utils/supabase'
 
-export default function AuthCallback() {
+function AuthCallbackContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const supabase = createClient()
 
   useEffect(() => {
     const handleAuth = async () => {
-      // URL එකෙන් Google එක එවපු 'code' එක ගන්නවා
       const code = searchParams.get('code')
-      
+      const next = searchParams.get('next') ?? '/dashboard'
+
       if (code) {
-        // ඒ කෝඩ් එක දීලා Supabase එකෙන් Session එකක් (Login එක) හදාගන්නවා
+        const supabase = createClient()
         await supabase.auth.exchangeCodeForSession(code)
-        // වැඩේ හරි ගියාම Dashboard එකට යවනවා
-        router.push('/dashboard')
+        router.push(next)
       } else {
-        // මොකක් හරි අවුලක් වුණොත් ආයෙත් Login එකට යවනවා
-        router.push('/login')
+        // Code එකක් නැත්නම් කෙලින්ම Dashboard එකට යවනවා
+        router.push('/dashboard')
       }
     }
-
+    
     handleAuth()
-  }, [router, searchParams, supabase])
+  }, [router, searchParams])
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center font-sans">
-      {/* Premium Loading Spinner */}
-      <div className="w-8 h-8 border-2 border-slate-200 border-t-slate-900 rounded-full animate-spin mb-6"></div>
-      <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest">
-        Authenticating Session...
-      </p>
+    <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]">
+      <div className="flex flex-col items-center gap-4">
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-[#2563eb] rounded-full animate-spin"></div>
+        <span className="text-sm font-bold text-slate-500 uppercase tracking-widest animate-pulse">Authenticating...</span>
+      </div>
     </div>
+  )
+}
+
+// 🔥 මෙන්න මේ Suspense එක තමයි Next.js එකෙන් ඉල්ලුවේ
+export default function AuthCallbackPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]">
+        <div className="w-10 h-10 border-4 border-slate-200 border-t-[#2563eb] rounded-full animate-spin"></div>
+      </div>
+    }>
+      <AuthCallbackContent />
+    </Suspense>
   )
 }
