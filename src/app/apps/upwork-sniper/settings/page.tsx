@@ -12,6 +12,7 @@ export default function SniperSettings() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [userEmail, setUserEmail] = useState('')
+  const [isExpired, setIsExpired] = useState(false)
   
   // Clean Alerts
   const [toastAlert, setToastAlert] = useState<{show: boolean, type: 'success' | 'error', message: string}>({ show: false, type: 'success', message: '' })
@@ -60,6 +61,21 @@ export default function SniperSettings() {
       const email = session.user.email
       setUserEmail(email)
 
+      // Check Subscription (Main DB)
+      const { data: sub } = await supabaseAuth
+        .from('user_subscriptions')
+        .select('created_at, status')
+        .eq('user_email', email)
+        .eq('app_id', 'upwork-sniper')
+        .single()
+
+      if (!sub || sub.status !== 'active') {
+        setIsExpired(true)
+        setLoading(false)
+        return
+      }
+
+      // Check Profile (Sniper DB)
       const { data: profile, error } = await supabaseSniper
         .from('sniper_profiles')
         .select('*')
@@ -95,7 +111,7 @@ export default function SniperSettings() {
     }
 
     fetchProfile()
-  }, [router, supabaseAuth, supabaseSniper])
+  }, [router])
 
   const handleCategoryChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const cat = e.target.value
@@ -130,7 +146,6 @@ export default function SniperSettings() {
     reader.readAsDataURL(file)
   }
 
-  // UPSERT LOGIC (Fixed updated_at Schema Error)
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaving(true)
@@ -138,7 +153,6 @@ export default function SniperSettings() {
 
     const validLinks = portfolioLinks.filter(l => l.url.trim() !== '')
 
-    // 🔥 වෙනස මෙතනයි: updated_at කියන පේළිය අයින් කළා!
     const payload = {
       user_email: userEmail,
       primary_category: formData.primary_category,
@@ -202,7 +216,7 @@ export default function SniperSettings() {
           setToastAlert({ show: true, type: 'success', message: 'Connection established. Redirecting...' })
           setTimeout(() => {
             setShowTelegramModal(false)
-            router.push('/apps/upwork-sniper') // Auto Redirect!
+            router.push('/apps/upwork-sniper') 
           }, 1500)
         } else {
           setToastAlert({ show: true, type: 'error', message: 'Handshake failed. Ensure you have sent a message to the bot.' })
@@ -226,6 +240,22 @@ export default function SniperSettings() {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
         <div className="w-5 h-5 border-2 border-slate-300 border-t-slate-900 rounded-full animate-spin"></div>
+      </div>
+    )
+  }
+
+  if (isExpired) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-red-100 rounded-xl p-10 text-center max-w-xl shadow-xl">
+          <h2 className="text-2xl font-bold text-slate-900 mb-3">Access Suspended</h2>
+          <p className="text-slate-500 text-sm leading-relaxed mb-8">
+            Your tactical access to the Teviq Sniper Engine has concluded. Renew connection to access settings.
+          </p>
+          <Link href="/store" className="inline-block bg-slate-900 text-white font-semibold py-3 px-8 rounded-lg hover:bg-slate-800 transition-all">
+            Renew Subscription
+          </Link>
+        </div>
       </div>
     )
   }
