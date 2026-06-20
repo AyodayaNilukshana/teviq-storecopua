@@ -14,8 +14,9 @@ export async function POST(req: Request) {
     const email = formData.get('email') as string
     const permalink = formData.get('permalink') as string // මේකෙන් තමයි Product එක අඳුරගන්නේ
 
-    // ඔයාගේ Gumroad ලින්ක් එකේ අග කෑල්ල 'pgwhq' නිසා ඒකෙන් Upwork App එක අඳුරගන්නවා
-    if (email && permalink === 'pgwhq') {
+    const validProducts = ['pgwhq', 'faansd', 'jlfei'];
+
+    if (email && validProducts.includes(permalink)) {
       const appId = 'upwork-sniper'
       
       // Database එකට සේව් කරනවා (කස්ටමර්ව Unlock වෙනවා)
