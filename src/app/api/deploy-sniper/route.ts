@@ -46,12 +46,11 @@ export async function POST(request: Request) {
     if (!profile) return NextResponse.json({ error: "Profile not found" }, { status: 404 })
 
     const currentCredits = profile.available_credits || 0
-    // ජොබ් 1ක් හෝ ගන්න පුළුවන්ද බලනවා (අඩුම ක්‍රෙඩිට්ස් 100ක් වත් තියෙන්න එපැයි)
     if (currentCredits < 100) {
       return NextResponse.json({ error: "Insufficient credits. Please upgrade your plan." }, { status: 400 })
     }
 
-    // 🔥 USER PSYCHOLOGY LOGIC: කස්ටමර් අන්තිමටම Unlock කරපු ජොබ් එක හොයනවා
+    // 2. අන්තිමටම Unlock කරපු ජොබ් එක හොයනවා
     const { data: latestUnlocked } = await supabaseAuth
       .from('upwork_jobs')
       .select('created_at')
@@ -61,7 +60,7 @@ export async function POST(request: Request) {
       .limit(1)
       .single()
 
-    // 2. හැංගිලා තියෙන (Locked) ජොබ්ස් අදිනවා 
+    // 3. හැංගිලා තියෙන (Locked) ජොබ්ස් අදිනවා 
     let query = supabaseAuth
       .from('upwork_jobs')
       .select('id, created_at')
@@ -70,7 +69,6 @@ export async function POST(request: Request) {
       .order('created_at', { ascending: false })
       .limit(targets)
 
-    // 🔥 පරණ ඒවා දෙන්නේ නෑ! අන්තිමට ගත්ත එකට වඩා අලුත් ඒවා විතරක් අදිනවා.
     if (latestUnlocked) {
       query = query.gt('created_at', latestUnlocked.created_at)
     }
@@ -79,22 +77,25 @@ export async function POST(request: Request) {
 
     if (fetchError) throw fetchError
 
-    // ඩේටාබේස් එකේ අලුත් ජොබ්ස් එකක්වත් නැත්නම්...
     if (!lockedJobs || lockedJobs.length === 0) {
       return NextResponse.json({ 
         error: "No ultra-fresh targets available in the database right now. Please wait a bit and try again later!" 
       }, { status: 404 })
     }
 
-    // 🔥 ඉල්ලපු ගාණට අඩුවෙන් තිබ්බොත්, තියෙන ගාණට විතරක් සල්ලි කපනවා
+    // 4. සල්ලි කපන ගාණ හදනවා
     const actualUnlockedCount = lockedJobs.length;
-    
-    // හැබැයි යූසර්ගේ අතේ තියෙන ක්‍රෙඩිට් ගාණට වඩා ජොබ්ස් ගන්න බෑ (උදා: ජොබ්ස් 5ක් ඇවිත් ක්‍රෙඩිට් 200යි නම් දෙන්නේ 2යි)
     const affordableCount = Math.min(actualUnlockedCount, Math.floor(currentCredits / 100));
+    
+    // ⭐ BUG FIX: මෙතනින් තමයි error එක ආවේ. දැන් ඒක හරි!
+    if (affordableCount === 0) {
+        return NextResponse.json({ error: "Insufficient credits to unlock targets." }, { status: 400 })
+    }
+
     const finalJobIdsToUnlock = lockedJobs.slice(0, affordableCount).map(job => job.id);
     const actualCost = affordableCount * 100;
 
-    // 3. ඒ ජොබ්ස් ටික Unlock කරනවා
+    // 5. ජොබ්ස් ටික Unlock කරනවා
     const { error: unlockError } = await supabaseAuth
       .from('upwork_jobs')
       .update({ is_unlocked: true })
@@ -102,7 +103,7 @@ export async function POST(request: Request) {
 
     if (unlockError) throw unlockError;
 
-    // 4. අලුත් Credits ගාණ අප්ඩේට් කරනවා
+    // 6. අලුත් Credits ගාණ අප්ඩේට් කරනවා
     const newCredits = currentCredits - actualCost
     await supabaseSniper
       .from('sniper_profiles')
@@ -111,7 +112,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ 
       success: true, 
-      newCredits,
+      newCredits: newCredits,
       unlockedCount: affordableCount,
       deductedCredits: actualCost,
       message: `Successfully pulled ${affordableCount} targets!`
