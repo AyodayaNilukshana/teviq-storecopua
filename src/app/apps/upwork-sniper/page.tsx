@@ -166,6 +166,7 @@ export default function UpworkSniperApp() {
 
       const data = await response.json();
 
+      // මේ ටික හොයාගෙන වෙනස් කරන්න (දළ වශයෙන් ලයින් 140 හරියේ)
       if (!response.ok) {
         throw new Error(data.error || "Failed to deploy sniper");
       }
@@ -173,7 +174,8 @@ export default function UpworkSniperApp() {
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
-      alert(`Sniper Engine Deployed Successfully!\nExtracted ${data.unlockedCount} new targets.`);
+      // 🔥 අලුත් Alert එක!
+      alert(`Deployment Successful!\n\nTarget Acquired: ${data.unlockedCount} Jobs\nCredits Deducted: -${data.deductedCredits}`);
       window.location.reload();
     } catch (error: any) {
       console.error(error);
