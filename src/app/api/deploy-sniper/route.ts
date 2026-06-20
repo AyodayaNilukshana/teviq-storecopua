@@ -7,8 +7,9 @@ export async function POST(request: Request) {
   try {
     const { targets } = await request.json()
 
-    // 1. 🔴 Server-side Supabase Client (Cookies කියවන්න පුළුවන් වෙන්න)
-    const cookieStore = cookies()
+    // 1. 🔴 මෙන්න මෙතනට await කෑල්ල එකතු කළා
+    const cookieStore = await cookies()
+    
     const supabaseAuth = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
