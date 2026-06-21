@@ -79,11 +79,13 @@ export default function Home() {
               
               <h1 className="text-5xl md:text-[4.5rem] font-extrabold tracking-tight leading-[1.05] text-gray-900 mb-6">
                 Enterprise automation. <br/>
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-600 to-purple-600">No servers required.</span>
+                {/* 🔥 Changed color from Purple/Blue gradient to Solid Blue */}
+                <span className="text-blue-600">No servers required.</span>
               </h1>
               
+              {/* 🔥 Removed specific Lead Gen/B2B references to make it a generic, powerful platform statement */}
               <p className="text-xl text-gray-500 max-w-xl leading-relaxed mb-10 font-medium">
-                Teviq is a unified workspace for deploying specialized AI agents. From acquiring freelance clients to B2B lead extraction—run complex Python scraping pipelines directly from your browser.
+                Teviq is a unified workspace for deploying specialized AI agents. Extract dynamic web data, automate complex workflows, and run heavy Python scraping pipelines directly from your browser.
               </p>
               
               <div className="flex flex-col sm:flex-row gap-4 w-full sm:w-auto">
@@ -163,9 +165,9 @@ export default function Home() {
                   {[1, 2, 3].map((i) => (
                     <div key={i} className="flex justify-between items-center p-3 hover:bg-gray-50 rounded-lg border border-transparent hover:border-gray-100 transition-all">
                       <div className="flex items-center gap-4">
-                        <div className="w-8 h-8 rounded bg-[#14a800]/10 text-[#14a800] flex items-center justify-center font-bold text-xs">UP</div>
+                        <div className="w-8 h-8 rounded bg-[#14a800]/10 text-[#14a800] flex items-center justify-center font-bold text-xs">SYS</div>
                         <div>
-                          <div className="text-sm font-bold text-gray-900">Target Acquired: UI/UX</div>
+                          <div className="text-sm font-bold text-gray-900">Target Acquired: Processing</div>
                           <div className="text-[10px] text-gray-500 font-mono">Payload structured • 2 mins ago</div>
                         </div>
                       </div>
@@ -187,7 +189,7 @@ export default function Home() {
               <MakeWorkflowAnimation />
             </div>
             <div className="order-1 lg:order-2">
-              <div className="inline-flex items-center px-3 py-1 rounded-full bg-purple-50 text-purple-700 text-xs font-bold mb-6 border border-purple-100 uppercase tracking-widest">
+              <div className="inline-flex items-center px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold mb-6 border border-blue-100 uppercase tracking-widest">
                 Deterministic Pipeline
               </div>
               <h2 className="text-4xl font-extrabold tracking-tight text-gray-900 mb-6">
@@ -235,7 +237,7 @@ export default function Home() {
                 </div>
                 <h3 className="font-bold text-lg text-gray-900 mb-2">Upwork AI Sniper</h3>
                 <p className="text-[13px] text-gray-500 line-clamp-3 mb-6 leading-relaxed font-medium">
-                  Fully automated proposal engine. Scrapes fresh jobs, filters scams, and writes hyper-personalized psychological cover letters to win clients.
+                  Fully automated proposal engine. Scrapes fresh jobs, filters scams, and writes hyper-personalized psychological cover letters.
                 </p>
                 <div className="pt-4 border-t border-gray-100 flex items-center justify-between">
                   <span className="text-xs font-bold text-gray-900">Starts at $4/mo</span>
@@ -251,7 +253,7 @@ export default function Home() {
                 <div className="w-12 h-12 bg-[#0a66c2] rounded-xl flex items-center justify-center text-white font-bold text-xl mb-4 opacity-70">IN</div>
                 <h3 className="font-bold text-lg text-gray-900 mb-2 opacity-70">LinkedIn Scraper</h3>
                 <p className="text-[13px] text-gray-500 line-clamp-3 mb-6 leading-relaxed font-medium opacity-70">
-                  Extract thousands of B2B profiles, emails, and company details instantly. Bypass connection limits safely.
+                  Extract profiles, emails, and company details instantly. Bypass connection limits safely.
                 </p>
                 <div className="pt-4 border-t border-gray-100">
                   <span className="text-xs font-bold text-gray-400">Coming Q3 2026</span>
@@ -264,9 +266,9 @@ export default function Home() {
                   <span className="bg-rose-500 text-white text-xs font-bold px-3 py-1.5 rounded shadow-lg">In Development</span>
                 </div>
                 <div className="w-12 h-12 bg-rose-500 rounded-xl flex items-center justify-center text-white font-bold text-xl mb-4 opacity-70">@</div>
-                <h3 className="font-bold text-lg text-gray-900 mb-2 opacity-70">Cold Email Engine</h3>
+                <h3 className="font-bold text-lg text-gray-900 mb-2 opacity-70">Email Verifier</h3>
                 <p className="text-[13px] text-gray-500 line-clamp-3 mb-6 leading-relaxed font-medium opacity-70">
-                  Verify massive email lists, remove bounces, and generate personalized first-lines for cold outreach campaigns.
+                  Verify massive email lists, remove bounces, and sanitize your marketing data pipelines.
                 </p>
                 <div className="pt-4 border-t border-gray-100">
                   <span className="text-xs font-bold text-gray-400">Coming Q4 2026</span>
@@ -281,7 +283,7 @@ export default function Home() {
                 <div className="w-12 h-12 bg-slate-900 rounded-xl flex items-center justify-center text-white font-bold text-xl mb-4 opacity-70">X</div>
                 <h3 className="font-bold text-lg text-gray-900 mb-2 opacity-70">X (Twitter) Monitor</h3>
                 <p className="text-[13px] text-gray-500 line-clamp-3 mb-6 leading-relaxed font-medium opacity-70">
-                  Real-time sentiment analysis and keyword monitoring. Engage with high-intent leads the second they post.
+                  Real-time keyword monitoring. Engage with targets the second they post on the platform.
                 </p>
                 <div className="pt-4 border-t border-gray-100">
                   <span className="text-xs font-bold text-gray-400">Planning Stage</span>
@@ -376,7 +378,6 @@ export default function Home() {
               The deterministic infrastructure for enterprise automation, dynamic web extraction, and intelligent AI payload routing.
             </p>
             <div className="flex items-center gap-4 text-gray-400">
-              {/* Social Icons Placeholder */}
               <div className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:text-gray-900 cursor-pointer transition-colors">X</div>
               <div className="w-8 h-8 rounded-full border border-gray-200 flex items-center justify-center hover:text-gray-900 cursor-pointer transition-colors">in</div>
             </div>
