@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     )
     const supabaseSniper = createSniperClient()
 
-    // 1. Get User Profile (Credits & Category)
+    // 1. Get User Profile
     const { data: profile } = await supabaseSniper
       .from('sniper_profiles')
       .select('available_credits, primary_category, portfolio_links')
@@ -50,31 +50,28 @@ export async function POST(request: Request) {
     const currentCredits = profile.available_credits || 0
     if (currentCredits < 100) return NextResponse.json({ error: "Insufficient credits." }, { status: 400 })
     
-    // User ගේ Category එක පොඩි අකුරු වලට හරවනවා ලේසියෙන් හොයන්න
     const userCategory = (profile.primary_category || 'All Categories').toLowerCase().trim();
     const userPortfolio = profile.portfolio_links || '';
 
-    // 2. Fetch ALL Global Jobs (SQL වලින් ෆිල්ටර් කරන්නේ නෑ, ඔක්කොම අදිනවා)
+    // 2. Fetch ALL Global Jobs (දැන් පරණ ජොබ්ස් 1000ක් පස්සට හොයනවා)
     const { data: allGlobalJobs, error: fetchError } = await supabaseAdmin
       .from('global_upwork_jobs')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(300) // අන්තිම ජොබ්ස් 300 ගන්නවා
+      .limit(1000) 
       
     if (fetchError || !allGlobalJobs) throw fetchError
 
-    // 🔥 3. THE BULLETPROOF JAVASCRIPT FILTER
+    // 3. Category Filter
     let matchedGlobalJobs = allGlobalJobs;
-    
     if (userCategory !== 'all categories') {
         matchedGlobalJobs = allGlobalJobs.filter(job => {
             const jobCat = (job.category || '').toLowerCase().trim();
-            // Category එකේ පොඩි කෑල්ලක් හරි මැච් වෙනවද බලනවා (උදා: "Graphic" සහ "Graphic Design")
             return jobCat.includes(userCategory) || userCategory.includes(jobCat);
         });
     }
 
-    // 4. Filter out jobs the user ALREADY unlocked
+    // 4. Filter out jobs the user ALREADY unlocked (ඔයා ඉල්ලපු ලොජික් එක)
     const { data: userUnlockedJobs } = await supabaseAdmin
       .from('upwork_jobs')
       .select('external_link')
@@ -85,7 +82,7 @@ export async function POST(request: Request) {
 
     if (freshJobs.length === 0) {
       return NextResponse.json({ 
-        error: `No new targets available for "${profile.primary_category}" right now. Please wait for the next AI extraction cycle.` 
+        error: `No targets available for "${profile.primary_category}" right now. We have searched older databases as well. Please wait for the next extraction.` 
       }, { status: 404 })
     }
 
@@ -96,16 +93,13 @@ export async function POST(request: Request) {
     const jobsToUnlock = freshJobs.slice(0, affordableCount);
     const actualCost = affordableCount * 100;
 
-    // 6. Copy the Global Job to the User's Table (And Inject Custom Portfolio!)
+    // 6. Prepare data
     const insertData = jobsToUnlock.map(job => {
       let finalCoverLetter = job.cover_letter || "";
-      
-      // User ගේ Portfolio ලින්ක් එක Cover Letter එකේ [Insert Link to Portfolio] තියෙන තැනට දානවා
       if (userPortfolio && userPortfolio !== 'N/A') {
           const firstLink = userPortfolio.split(',')[0].trim();
           finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, firstLink);
       } else {
-          // Link එකක් නැත්නම් ඒ Placeholder එක මකලා දානවා
           finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
       }
 
@@ -132,14 +126,15 @@ export async function POST(request: Request) {
         scope_creep_risk: job.scope_creep_risk,
         client_psychology: job.client_psychology,
         first_line_hook: job.first_line_hook,
-        is_unlocked: true // Instantly unlocked for this user
+        is_unlocked: true 
       }
     });
 
+    // 7. Insert Custom Jobs
     const { error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(insertData)
     if (insertError) throw insertError
 
-    // 7. Deduct Credits
+    // 8. Deduct Credits
     const newCredits = currentCredits - actualCost
     await supabaseSniper.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
 
