@@ -45,8 +45,7 @@ export default function Home() {
             <div className="hidden md:flex gap-8 text-[14px] font-semibold text-gray-500">
               <Link href="/store" className="hover:text-gray-900 transition-colors">App Store</Link>
               <Link href="#infrastructure" className="hover:text-gray-900 transition-colors">Infrastructure</Link>
-              <Link href="#workflow" className="hover:text-gray-900 transition-colors">Workflow</Link>
-              <Link href="/store/upwork-sniper/pricing" className="hover:text-gray-900 transition-colors">Pricing</Link>
+              <Link href="#workflow" className="hover:text-gray-900 transition-colors">Workflow</Link> 
             </div>
           </div>
           <div className="flex items-center gap-4">
@@ -388,7 +387,6 @@ export default function Home() {
             <ul className="space-y-4 text-[15px] font-medium text-gray-500">
               <li><Link href="/store" className="hover:text-blue-600 transition-colors">App Store</Link></li>
               <li><Link href="/store/upwork-sniper" className="hover:text-blue-600 transition-colors">Upwork Sniper</Link></li>
-              <li><Link href="/store/upwork-sniper/pricing" className="hover:text-blue-600 transition-colors">Pricing</Link></li>
               <li><Link href="/dashboard" className="hover:text-blue-600 transition-colors">Console Workspace</Link></li>
             </ul>
           </div>
