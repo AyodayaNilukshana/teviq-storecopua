@@ -9,10 +9,12 @@ import { useRouter } from 'next/navigation'
 export default function UpworkSniperPricing() {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [userEmail, setUserEmail] = useState<string | null>(null)
-  const [currentTier, setCurrentTier] = useState<string>('none') 
-  const [isChecking, setIsChecking] = useState(true) 
   
-  // 🔥 Annual / Monthly Toggle State
+  // 🔥 Track both Tier AND Billing Cycle
+  const [currentTier, setCurrentTier] = useState<string>('none') 
+  const [currentCycle, setCurrentCycle] = useState<string>('none')
+  
+  const [isChecking, setIsChecking] = useState(true) 
   const [isAnnual, setIsAnnual] = useState(false)
 
   const router = useRouter()
@@ -36,6 +38,20 @@ export default function UpworkSniperPricing() {
         if (profile && profile.subscription_tier) {
           setCurrentTier(profile.subscription_tier.toLowerCase())
         }
+
+        // 🔥 Fetch Billing Cycle from latest approved transaction
+        const { data: latestTx } = await supabaseSniper
+          .from('payment_transactions')
+          .select('billing_cycle')
+          .eq('user_email', session.user.email)
+          .eq('status', 'approved')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .single()
+
+        if (latestTx && latestTx.billing_cycle) {
+          setCurrentCycle(latestTx.billing_cycle.toLowerCase())
+        }
       }
       setIsChecking(false) 
     }
@@ -48,17 +64,16 @@ export default function UpworkSniperPricing() {
       return
     } 
     
-    // Owned එකක් එබුවොත් මුකුත් කරන්නේ නෑ
-    if (planName === currentTier) {
+    // 🔥 Prevent clicking if it's the EXACT same plan AND cycle
+    const viewingCycle = isAnnual ? 'annual' : 'monthly'
+    if (planName === currentTier && viewingCycle === currentCycle) {
       return
     }
 
-    // Payment Gateway එකට යවනවා (Monthly ද Annual ද කියන එකත් එක්ක)
     const cycle = isAnnual ? 'annual' : 'monthly'
     router.push(`/apps/upwork-sniper/billing?plan=${planName}&price=${price}&cycle=${cycle}`) 
   }
 
-  // Tiers වල බර - Upgrade/Downgrade අඳුරගන්න
   const tierWeights: Record<string, number> = {
     'none': -1,
     'free': 0,
@@ -68,7 +83,7 @@ export default function UpworkSniperPricing() {
     'byok': 4
   }
 
-  // 🔥 Smart Button Logic (Upgrade / Downgrade / Owned)
+  // 🔥 Smart Button Logic updated to include Billing Cycle
   const getButtonConfig = (planName: string, isHighlighted: boolean = false) => {
     if (isChecking) return { text: 'Loading...', style: 'bg-slate-100 text-transparent animate-pulse border border-slate-200 cursor-wait' }
     
@@ -83,13 +98,24 @@ export default function UpworkSniperPricing() {
     
     const userWeight = tierWeights[currentTier] || -1
     const planWeight = tierWeights[planName] || 0
+    const viewingCycle = isAnnual ? 'annual' : 'monthly'
 
-    // Owned
+    // 🔥 Exact Same Plan & Cycle = Owned
     if (userWeight === planWeight) {
-      return { text: 'Owned', style: 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default' }
+      if (currentCycle === viewingCycle) {
+        return { text: 'Owned', style: 'bg-emerald-50 text-emerald-700 border border-emerald-200 cursor-default' }
+      }
+      // If user has monthly, but looking at annual = Upgrade
+      if (currentCycle === 'monthly' && viewingCycle === 'annual') {
+        return { text: 'Upgrade to Annual', style: 'bg-[#2563eb] text-white hover:bg-[#1d4ed8] shadow-sm border border-[#2563eb]' }
+      }
+      // If user has annual, but looking at monthly = Downgrade
+      if (currentCycle === 'annual' && viewingCycle === 'monthly') {
+        return { text: 'Downgrade to Monthly', style: 'bg-slate-50 text-slate-500 border border-slate-200 hover:bg-slate-100' }
+      }
     }
     
-    // Upgrade
+    // Pure Upgrade (Higher Tier)
     if (planWeight > userWeight) {
       return { 
         text: 'Upgrade', 
@@ -99,7 +125,7 @@ export default function UpworkSniperPricing() {
       }
     }
     
-    // Downgrade
+    // Pure Downgrade (Lower Tier)
     return { text: 'Downgrade', style: 'bg-slate-50 text-slate-500 border border-slate-200 hover:bg-slate-100' }
   }
 
@@ -111,19 +137,18 @@ export default function UpworkSniperPricing() {
     "Smart Value-Based Pricing"
   ]
 
-  // Pricing Logic (Monthly vs Annual with 10% Discount rounded)
   const pricing = {
-    standard: { monthly: 4, annual: 43 }, // 4 * 12 = 48 -> -10% = 43.2 (43)
-    pro: { monthly: 10, annual: 108 },    // 10 * 12 = 120 -> -10% = 108
-    elite: { monthly: 26, annual: 280 },  // 26 * 12 = 312 -> -10% = 280.8 (280)
-    byok: { monthly: 35, annual: 378 }    // 35 * 12 = 420 -> -10% = 378
+    standard: { monthly: 4, annual: 43 }, 
+    pro: { monthly: 10, annual: 108 },    
+    elite: { monthly: 26, annual: 280 },  
+    byok: { monthly: 35, annual: 378 }    
   }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 font-sans selection:bg-blue-100 selection:text-blue-900 flex flex-col">
       
       {/* =========================================================
-          1. NAVIGATION BAR
+         1. NAVIGATION BAR
          ========================================================= */}
       <nav className="border-b border-slate-200 bg-white/90 backdrop-blur-md sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between">
@@ -148,7 +173,7 @@ export default function UpworkSniperPricing() {
       </nav>
 
       {/* =========================================================
-          2. BACK BUTTON
+         2. BACK BUTTON
          ========================================================= */}
       <div className="max-w-7xl mx-auto px-6 pt-8 pb-4 w-full">
         <Link href="/store/upwork-sniper" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-900 transition-colors">
@@ -167,7 +192,6 @@ export default function UpworkSniperPricing() {
           <h1 className="text-4xl md:text-5xl font-normal text-slate-900 tracking-tight mb-4">Flexible plans tailored for you</h1>
           <p className="text-slate-500 text-lg">Pay only for the AI credits you need to secure targets.</p>
           
-          {/* 🔥 The Toggle */}
           <div className="mt-8 inline-flex bg-slate-100 p-1 rounded-lg border border-slate-200">
             <button 
               onClick={() => setIsAnnual(false)}
@@ -184,12 +208,10 @@ export default function UpworkSniperPricing() {
           </div>
         </div>
 
-        {/* =========================================================
-            PRICING TABLE (Dynamic Columns based on Annual state)
-           ========================================================= */}
+        {/* PRICING TABLE */}
         <div className={`grid grid-cols-1 md:grid-cols-2 ${isAnnual ? 'xl:grid-cols-4' : 'xl:grid-cols-5'} border-t border-l border-slate-200 bg-white rounded-2xl overflow-hidden shadow-sm transition-all duration-300`}>
           
-          {/* 1. FREE PLAN (Hidden in Annual Mode) */}
+          {/* 1. FREE PLAN */}
           {!isAnnual && (
             <div className="flex-1 p-8 xl:border-r border-b xl:border-b-0 border-slate-200 flex flex-col hover:bg-slate-50/50 transition-colors">
               <h3 className="text-[22px] font-normal text-slate-900 mb-4">Free</h3>
@@ -241,14 +263,14 @@ export default function UpworkSniperPricing() {
 
             <button 
               onClick={() => handleAction('standard', isAnnual ? pricing.standard.annual : pricing.standard.monthly)} 
-              disabled={currentTier === 'standard'}
+              disabled={currentTier === 'standard' && currentCycle === (isAnnual ? 'annual' : 'monthly')}
               className={`w-full py-2.5 rounded-lg font-semibold text-[14px] transition-all mt-auto ${getButtonConfig('standard', false).style}`}
             >
               {getButtonConfig('standard', false).text}
             </button>
           </div>
 
-          {/* 3. PRO PLAN (HIGHLIGHTED) */}
+          {/* 3. PRO PLAN */}
           <div className="flex-1 p-8 xl:border-r border-b xl:border-b-0 border-slate-200 flex flex-col relative bg-[#f8fafc]/50">
             <div className="absolute top-0 left-0 right-0 h-1 bg-[#2563eb]"></div>
             
@@ -272,7 +294,7 @@ export default function UpworkSniperPricing() {
 
             <button 
               onClick={() => handleAction('pro', isAnnual ? pricing.pro.annual : pricing.pro.monthly)} 
-              disabled={currentTier === 'pro'}
+              disabled={currentTier === 'pro' && currentCycle === (isAnnual ? 'annual' : 'monthly')}
               className={`w-full py-2.5 rounded-lg font-semibold text-[14px] transition-all mt-auto ${getButtonConfig('pro', true).style}`}
             >
               {getButtonConfig('pro', true).text}
@@ -301,7 +323,7 @@ export default function UpworkSniperPricing() {
 
             <button 
               onClick={() => handleAction('elite', isAnnual ? pricing.elite.annual : pricing.elite.monthly)} 
-              disabled={currentTier === 'elite'}
+              disabled={currentTier === 'elite' && currentCycle === (isAnnual ? 'annual' : 'monthly')}
               className={`w-full py-2.5 rounded-lg font-semibold text-[14px] transition-all mt-auto ${getButtonConfig('elite', false).style}`}
             >
               {getButtonConfig('elite', false).text}
@@ -339,7 +361,7 @@ export default function UpworkSniperPricing() {
 
             <button 
               onClick={() => handleAction('byok', isAnnual ? pricing.byok.annual : pricing.byok.monthly)} 
-              disabled={currentTier === 'byok'}
+              disabled={currentTier === 'byok' && currentCycle === (isAnnual ? 'annual' : 'monthly')}
               className={`w-full py-2.5 rounded-lg font-semibold text-[14px] transition-all mt-auto ${getButtonConfig('byok', false).style}`}
             >
               {getButtonConfig('byok', false).text}
