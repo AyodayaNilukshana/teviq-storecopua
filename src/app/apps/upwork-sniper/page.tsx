@@ -7,6 +7,7 @@ import Link from 'next/link'
 export default function UpworkSniperApp() {
   const [jobs, setJobs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [userEmail, setUserEmail] = useState<string>('')
   
   // Advanced Deployment State
   const [expandedId, setExpandedId] = useState<number | null>(null)
@@ -20,23 +21,41 @@ export default function UpworkSniperApp() {
   const [showNewJobAlert, setShowNewJobAlert] = useState(false)
   const [isExpired, setIsExpired] = useState(false)
 
-  // 🔥 NEW: Credits & Deployment Logic State
+  // Credits & Deployment Logic State
   const [availableCredits, setAvailableCredits] = useState<number>(0)
   const [isDeployModalOpen, setIsDeployModalOpen] = useState(false)
   const [targetCount, setTargetCount] = useState<number>(5)
   const [isDeployingEngine, setIsDeployingEngine] = useState(false)
+
+  // 🔥 NEW: Professional Alert Modal State (මැදින් එන එක)
+  const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error', title: string, message: string, count?: number, cost?: number} | null>(null)
   
   const supabaseAuth = createClient()
   const supabaseSniper = createSniperClient()
+
+  // ජොබ්ස් ටික අදින අලුත් Function එක (Reload කරන්නේ නැතුව ගන්න)
+  const loadUnlockedJobs = async (email: string) => {
+    const { data: jobsData } = await supabaseAuth
+      .from('upwork_jobs')
+      .select('*')
+      .eq('user_email', email)
+      .eq('is_unlocked', true)
+      .order('created_at', { ascending: false })
+      .limit(50)
+    
+    if (jobsData) {
+      // Frontend එකෙන් ලස්සනට Filter කරනවා (Database Errors මඟහරින්න)
+      const validJobs = jobsData.filter(j => j.cover_letter && j.cover_letter.trim() !== '')
+      setJobs(validJobs)
+    }
+  }
 
   // Realtime Connection & Init
   useEffect(() => {
     let channel: any;
     let isMounted = true; 
 
-    // 🔥 අපි මේක Async Function එකක් ඇතුලෙම ලියන්න ඕනේ
     const initializeDashboard = async () => {
-      // 1. Session එක ගන්නවා (කවුද ලොග් වෙලා ඉන්නේ කියලා)
       const { data: { session } } = await supabaseAuth.auth.getSession()
       
       if (!isMounted) return; 
@@ -45,11 +64,14 @@ export default function UpworkSniperApp() {
         return
       }
 
-      // 2. Subscription එක බලනවා (Main DB)
+      const email = session.user.email
+      setUserEmail(email)
+
+      // 1. Subscription Check
       const { data: sub } = await supabaseAuth
         .from('user_subscriptions')
         .select('created_at, status')
-        .eq('user_email', session.user.email)
+        .eq('user_email', email)
         .eq('app_id', 'upwork-sniper')
         .single()
 
@@ -60,10 +82,10 @@ export default function UpworkSniperApp() {
         return
       }
 
-      // 3. Expiration එක බලනවා (Sniper DB)
+      // 2. Expiration Check
       const { data: latestTx } = await supabaseSniper.from('payment_transactions')
         .select('billing_cycle')
-        .eq('user_email', session.user.email)
+        .eq('user_email', email)
         .eq('status', 'approved')
         .order('created_at', { ascending: false })
         .limit(1)
@@ -79,11 +101,11 @@ export default function UpworkSniperApp() {
         return 
       }
 
-      // 4. Credits සහ Profile එක ගන්නවා (Sniper DB)
+      // 3. Credits & Profile
       const { data: profile } = await supabaseSniper
         .from('sniper_profiles')
         .select('*')
-        .eq('user_email', session.user.email)
+        .eq('user_email', email)
         .single()
 
       if (!isMounted) return; 
@@ -98,22 +120,11 @@ export default function UpworkSniperApp() {
         return
       }
 
-      // 🔥 5. Jobs ටික අදිනවා (Main DB - is_unlocked: true ඒව විතරයි)
-      const { data: jobsData } = await supabaseAuth
-        .from('upwork_jobs')
-        .select('*')
-        .eq('user_email', session.user.email)
-        .eq('is_unlocked', true)
-        .not('cover_letter', 'is', null) 
-        .neq('cover_letter', '') 
-        .order('created_at', { ascending: false })
-        .limit(50)
-      
-      if (!isMounted) return; 
-      if (jobsData) setJobs(jobsData)
+      // 4. මුල් වතාවට Jobs ලෝඩ් කිරීම
+      await loadUnlockedJobs(email)
       setLoading(false)
 
-      // 🔥 6. Realtime Listener එක (Main DB)
+      // 5. Realtime Listener
       const uniqueChannelName = `realtime-main-feed-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
       channel = supabaseAuth
@@ -123,7 +134,7 @@ export default function UpworkSniperApp() {
           { event: '*', schema: 'public', table: 'upwork_jobs' }, 
           (payload) => {
            const newJob = payload.new as any;
-            if (newJob && newJob.user_email === session.user.email && newJob.cover_letter && newJob.is_unlocked) {
+            if (newJob && newJob.user_email === email && newJob.cover_letter && newJob.is_unlocked) {
               setJobs((currentJobs) => {
                 if (currentJobs.some(job => job.id === newJob.id)) return currentJobs;
                 return [newJob, ...currentJobs];
@@ -136,7 +147,6 @@ export default function UpworkSniperApp() {
         .subscribe()
     }
 
-    // Function එක Run කරනවා
     initializeDashboard()
 
     return () => {
@@ -147,11 +157,12 @@ export default function UpworkSniperApp() {
     }
   }, []) 
 
+  // 🔥 The Deployment Action
   const handleConfirmDeployment = async () => {
-    const cost = targetCount * 100; 
+    const expectedCost = targetCount * 100; 
     
-    if (cost > availableCredits) {
-      alert("Insufficient credits. Please upgrade your plan.");
+    if (expectedCost > availableCredits) {
+      setAlertModal({ show: true, type: 'error', title: 'Insufficient Credits', message: 'You do not have enough credits to deploy the engine. Please upgrade your plan.' })
       return;
     }
 
@@ -166,7 +177,6 @@ export default function UpworkSniperApp() {
 
       const data = await response.json();
 
-      // මේ ටික හොයාගෙන වෙනස් කරන්න (දළ වශයෙන් ලයින් 140 හරියේ)
       if (!response.ok) {
         throw new Error(data.error || "Failed to deploy sniper");
       }
@@ -174,12 +184,24 @@ export default function UpworkSniperApp() {
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
-      // 🔥 අලුත් Alert එක!
-      alert(`Deployment Successful!\n\nTarget Acquired: ${data.unlockedCount} Jobs\nCredits Deducted: -${data.deductedCredits}`);
-      window.location.reload();
+      // 🔥 Professional Success Alert එක (මැදින් එන)
+      setAlertModal({ 
+        show: true, 
+        type: 'success', 
+        title: 'Targets Acquired!', 
+        message: 'The sniper engine successfully extracted new payloads to your dashboard.',
+        count: data.unlockedCount,
+        cost: data.deductedCredits
+      });
+
+      // 🔥 පේජ් එක Reload කරන්නේ නැතුව අලුත් Jobs ටික අදිනවා!
+      await loadUnlockedJobs(userEmail);
+
     } catch (error: any) {
       console.error(error);
-      alert(error.message || "An error occurred during deployment. Please try again.");
+      setIsDeployModalOpen(false);
+      // 🔥 Professional Error Alert එක
+      setAlertModal({ show: true, type: 'error', title: 'Deployment Failed', message: error.message || "An error occurred during deployment. Please try again." })
     } finally {
       setIsDeployingEngine(false);
     }
@@ -305,6 +327,47 @@ export default function UpworkSniperApp() {
         </div>
       )}
 
+      {/* 🔥 PROFESSIONAL ALERT MODAL (Success/Error) */}
+      {alertModal?.show && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 animate-in fade-in">
+          <div className={`bg-[#1A1A1A] border w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-center p-8 relative ${alertModal.type === 'success' ? 'border-[#14a800]' : 'border-red-500'}`}>
+            
+            {/* Icon */}
+            <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 ${alertModal.type === 'success' ? 'bg-[#14a800]/20 text-[#14a800]' : 'bg-red-500/20 text-red-500'}`}>
+              {alertModal.type === 'success' ? (
+                <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+              ) : (
+                <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+              )}
+            </div>
+
+            <h3 className="text-2xl font-black text-white mb-2 uppercase tracking-tight">{alertModal.title}</h3>
+            <p className="text-slate-400 text-sm mb-6 leading-relaxed">{alertModal.message}</p>
+            
+            {/* Success Details Box */}
+            {alertModal.type === 'success' && alertModal.count !== undefined && (
+              <div className="bg-[#0D0D0D] border border-[#333] rounded-xl p-4 mb-8 text-left">
+                <div className="flex justify-between items-center mb-2">
+                  <span className="text-slate-500 font-semibold text-[11px] uppercase tracking-wider">Targets Unlocked</span>
+                  <span className="text-white font-bold text-lg">{alertModal.count}</span>
+                </div>
+                <div className="flex justify-between items-center border-t border-[#222] pt-2 mt-2">
+                  <span className="text-slate-500 font-semibold text-[11px] uppercase tracking-wider">Credits Used</span>
+                  <span className="text-amber-400 font-mono font-bold text-sm">-{alertModal.cost}</span>
+                </div>
+              </div>
+            )}
+
+            <button 
+              onClick={() => setAlertModal(null)}
+              className={`w-full font-bold py-3.5 rounded-lg transition-all uppercase tracking-wide text-sm text-white shadow-lg ${alertModal.type === 'success' ? 'bg-[#14a800] hover:bg-[#118c00]' : 'bg-red-500 hover:bg-red-600'}`}
+            >
+              {alertModal.type === 'success' ? 'View Payloads' : 'Acknowledge'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="max-w-[1400px] mx-auto px-4 sm:px-6 mt-10 relative z-10">
         {isExpired ? (
           <div className="flex flex-col items-center justify-center mt-20">
@@ -332,7 +395,6 @@ export default function UpworkSniperApp() {
           </div>
         ) : (
           <>
-            {/* 🔥 NEW UI: Credits & Deploy Area */}
             <div className="mb-6 flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-[#333] pb-6">
               <div>
                 <h2 className="text-3xl font-bold text-white tracking-tight">Intelligence Dashboard</h2>
@@ -396,7 +458,6 @@ export default function UpworkSniperApp() {
                           <React.Fragment key={job.id}>
                             <tr className={`border-b border-[#222] hover:bg-[#202020] transition-colors group ${isExpanded ? 'bg-[#202020]' : ''}`}>
                               
-                              {/* Title & Summary */}
                               <td className="p-4 align-middle">
                                 <a href={job.external_link} target="_blank" rel="noreferrer" className="text-[#14a800] font-bold text-sm hover:underline block truncate max-w-sm" title={job.job_title}>
                                   {job.job_title}
@@ -411,19 +472,16 @@ export default function UpworkSniperApp() {
                                 )}
                               </td>
 
-                              {/* Category */}
                               <td className="p-4 align-middle whitespace-nowrap">
                                 <span className="text-xs text-slate-300 font-medium">{job.category}</span>
                               </td>
 
-                              {/* Budget */}
                               <td className="p-4 align-middle whitespace-nowrap">
                                 <span className="text-xs font-mono font-medium text-slate-300">
                                   {job.budget && job.budget !== 'N/A' ? `${job.budget}` : 'TBD'}
                                 </span>
                               </td>
 
-                              {/* Optimal Bid */}
                               <td className="p-4 align-middle">
                                 <span 
                                   className="inline-block max-w-[140px] truncate text-xs font-mono font-medium text-blue-400 bg-blue-400/10 px-2 py-1 rounded border border-blue-400/20 align-middle"
@@ -433,14 +491,12 @@ export default function UpworkSniperApp() {
                                 </span>
                               </td>
 
-                              {/* AI Match */}
                               <td className="p-4 align-middle whitespace-nowrap">
                                 <span className={`text-[10px] font-bold px-2.5 py-1 rounded-[4px] uppercase tracking-wider border ${getScoreColor(oppScore)}`}>
                                   {oppScore}%
                                 </span>
                               </td>
 
-                              {/* Action Button */}
                               <td className="p-4 text-right align-middle">
                                 <button 
                                   onClick={() => handleDeployAgent(job.id)} 
@@ -487,7 +543,6 @@ export default function UpworkSniperApp() {
                                   <div className="bg-[#0D0D0D] p-6 lg:p-8 border-l-2 border-[#14a800] shadow-inner">
                                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 whitespace-normal">
                                       
-                                      {/* Left Column - AI Analysis */}
                                       <div className="lg:col-span-4 space-y-6">
                                         <div>
                                           <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest mb-3 border-b border-[#333] pb-2">Winning Strategy</h4>
@@ -520,7 +575,6 @@ export default function UpworkSniperApp() {
                                         </div>
                                       </div>
 
-                                      {/* Right Column - Cover Letter Payload */}
                                       <div className="lg:col-span-8 flex flex-col h-full">
                                         <div className="flex items-center justify-between mb-3">
                                           <h4 className="text-[10px] font-bold text-[#14a800] uppercase tracking-widest">Generated Proposal</h4>
