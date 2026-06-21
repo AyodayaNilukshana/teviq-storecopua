@@ -3,6 +3,7 @@ import React, { useEffect, useState } from 'react'
 import { createClient } from '@/utils/supabase'
 import { createSniperClient } from '@/utils/supabase-sniper'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation' // 🔥 Added for redirection
 
 export default function UpworkSniperApp() {
   const [jobs, setJobs] = useState<any[]>([])
@@ -27,13 +28,14 @@ export default function UpworkSniperApp() {
   const [targetCount, setTargetCount] = useState<number>(5)
   const [isDeployingEngine, setIsDeployingEngine] = useState(false)
 
-  // 🔥 Professional Alert Modal State 
-  const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error', title: string, message: string, count?: number, cost?: number} | null>(null)
+  // 🔥 Alert Modal State (Updated to handle "buy_credits" type)
+  const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error' | 'buy_credits', title: string, message: string, count?: number, cost?: number} | null>(null)
   
   const supabaseAuth = createClient()
   const supabaseSniper = createSniperClient()
+  const router = useRouter() // 🔥 Initialize router
 
-  // 🔥 අලුත් Data Fetch Function එක (Frontend එකෙන් Filter කරන්නේ නෑ, DB එකෙන් එන ඔක්කොම පෙන්නනවා)
+  // Data Fetch Function
   const loadUnlockedJobs = async (email: string) => {
     const { data: jobsData } = await supabaseAuth
       .from('upwork_jobs')
@@ -118,7 +120,7 @@ export default function UpworkSniperApp() {
         return
       }
 
-      // 4. මුල් වතාවට Jobs ලෝඩ් කිරීම
+      // 4. Initial Load
       await loadUnlockedJobs(email)
       setLoading(false)
 
@@ -155,12 +157,20 @@ export default function UpworkSniperApp() {
     }
   }, []) 
 
-  // 🔥 The Deployment Action
+  // The Deployment Action
   const handleConfirmDeployment = async () => {
     const expectedCost = targetCount * 100; 
     
+    // 🔥 Check credits before fetching
     if (expectedCost > availableCredits) {
-      setAlertModal({ show: true, type: 'error', title: 'Insufficient Credits', message: 'You do not have enough credits to deploy the engine. Please upgrade your plan.' })
+      setIsDeployModalOpen(false); // Close deploy modal
+      // Show custom Buy Credits modal
+      setAlertModal({ 
+        show: true, 
+        type: 'buy_credits', 
+        title: 'Insufficient Credits', 
+        message: 'You need more credits to acquire these targets. Please top up your balance to continue.' 
+      })
       return;
     }
 
@@ -176,13 +186,23 @@ export default function UpworkSniperApp() {
       const data = await response.json();
 
       if (!response.ok) {
+        // 🔥 If API returns "Insufficient credits", show Buy Credits modal
+        if (data.error && data.error.includes("Insufficient credits")) {
+           setIsDeployModalOpen(false);
+           setAlertModal({ 
+             show: true, 
+             type: 'buy_credits', 
+             title: 'Insufficient Credits', 
+             message: 'You need more credits to acquire these targets. Please top up your balance to continue.' 
+           })
+           return;
+        }
         throw new Error(data.error || "Failed to deploy sniper");
       }
 
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
-      // Professional Success Alert
       setAlertModal({ 
         show: true, 
         type: 'success', 
@@ -192,7 +212,6 @@ export default function UpworkSniperApp() {
         cost: data.deductedCredits
       });
 
-      // Reload Jobs silently
       await loadUnlockedJobs(userEmail);
 
     } catch (error: any) {
@@ -316,11 +335,13 @@ export default function UpworkSniperApp() {
       {/* 🔥 PROFESSIONAL ALERT MODAL */}
       {alertModal?.show && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 animate-in fade-in">
-          <div className={`bg-[#1A1A1A] border w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-center p-8 relative ${alertModal.type === 'success' ? 'border-[#14a800]' : 'border-red-500'}`}>
+          <div className={`bg-[#1A1A1A] border w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-center p-8 relative ${alertModal.type === 'success' ? 'border-[#14a800]' : alertModal.type === 'buy_credits' ? 'border-amber-500' : 'border-red-500'}`}>
             
-            <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 ${alertModal.type === 'success' ? 'bg-[#14a800]/20 text-[#14a800]' : 'bg-red-500/20 text-red-500'}`}>
+            <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 ${alertModal.type === 'success' ? 'bg-[#14a800]/20 text-[#14a800]' : alertModal.type === 'buy_credits' ? 'bg-amber-500/20 text-amber-500' : 'bg-red-500/20 text-red-500'}`}>
               {alertModal.type === 'success' ? (
                 <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
+              ) : alertModal.type === 'buy_credits' ? (
+                <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
               ) : (
                 <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
               )}
@@ -342,12 +363,33 @@ export default function UpworkSniperApp() {
               </div>
             )}
 
-            <button 
-              onClick={() => setAlertModal(null)}
-              className={`w-full font-bold py-3.5 rounded-lg transition-all uppercase tracking-wide text-sm text-white shadow-lg ${alertModal.type === 'success' ? 'bg-[#14a800] hover:bg-[#118c00]' : 'bg-red-500 hover:bg-red-600'}`}
-            >
-              {alertModal.type === 'success' ? 'View Payloads' : 'Acknowledge'}
-            </button>
+            {/* 🔥 Buy Credits Button Navigation */}
+            {alertModal.type === 'buy_credits' ? (
+              <button 
+                onClick={() => router.push('/store/upwork-sniper/pricing')}
+                className="w-full font-bold py-3.5 rounded-lg transition-all uppercase tracking-wide text-sm text-slate-900 shadow-lg bg-amber-400 hover:bg-amber-500"
+              >
+                Buy Credits
+              </button>
+            ) : (
+              <button 
+                onClick={() => setAlertModal(null)}
+                className={`w-full font-bold py-3.5 rounded-lg transition-all uppercase tracking-wide text-sm text-white shadow-lg ${alertModal.type === 'success' ? 'bg-[#14a800] hover:bg-[#118c00]' : 'bg-red-500 hover:bg-red-600'}`}
+              >
+                {alertModal.type === 'success' ? 'View Payloads' : 'Acknowledge'}
+              </button>
+            )}
+            
+            {/* Add close button for buy credits modal so users aren't trapped */}
+            {alertModal.type === 'buy_credits' && (
+              <button 
+                onClick={() => setAlertModal(null)}
+                className="mt-4 text-xs text-slate-500 hover:text-white uppercase tracking-wider font-semibold"
+              >
+                Cancel
+              </button>
+            )}
+
           </div>
         </div>
       )}
@@ -441,9 +483,10 @@ export default function UpworkSniperApp() {
                             <tr className={`border-b border-[#222] hover:bg-[#202020] transition-colors group ${isExpanded ? 'bg-[#202020]' : ''}`}>
                               
                               <td className="p-4 align-middle">
-                                <a href={job.external_link} target="_blank" rel="noreferrer" className="text-[#14a800] font-bold text-sm hover:underline block truncate max-w-sm" title={job.job_title}>
+                                {/* 🔥 Removed the link from the Title */}
+                                <span className="text-[#14a800] font-bold text-sm block truncate max-w-sm" title={job.job_title}>
                                   {job.job_title}
-                                </a>
+                                </span>
                                 <div className="text-xs text-slate-500 mt-1.5 truncate max-w-sm" title={job.summary}>
                                   {job.summary}
                                 </div>
@@ -565,13 +608,25 @@ export default function UpworkSniperApp() {
                                             {copiedId === job.id ? 'Copied to Clipboard ✓' : 'Copy Proposal'}
                                           </button>
                                         </div>
-                                        <div className="bg-[#141414] border border-[#222] rounded-lg p-5 text-sm text-slate-300 font-sans whitespace-pre-wrap leading-relaxed h-full">
+                                        <div className="bg-[#141414] border border-[#222] rounded-t-lg p-5 text-sm text-slate-300 font-sans whitespace-pre-wrap leading-relaxed flex-grow">
                                           {job.first_line_hook && (
                                             <div className="text-white font-semibold mb-4 pb-4 border-b border-[#333]">
                                               {job.first_line_hook}
                                             </div>
                                           )}
                                           {job.cover_letter}
+                                        </div>
+                                        {/* 🔥 The New "Apply on Upwork" Button */}
+                                        <div className="bg-[#1A1A1A] border-x border-b border-[#222] rounded-b-lg p-4 flex justify-end">
+                                          <a 
+                                            href={job.external_link} 
+                                            target="_blank" 
+                                            rel="noreferrer"
+                                            className="bg-[#14a800] hover:bg-[#118c00] text-white text-xs font-bold px-6 py-2.5 rounded transition-colors flex items-center gap-2"
+                                          >
+                                            Apply on Upwork
+                                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" /></svg>
+                                          </a>
                                         </div>
                                       </div>
 
@@ -629,19 +684,15 @@ export default function UpworkSniperApp() {
 
               <button 
                 onClick={handleConfirmDeployment}
-                disabled={isDeployingEngine || (targetCount * 100 > availableCredits)}
+                disabled={isDeployingEngine}
                 className={`w-full py-3 rounded-lg font-bold transition-all flex items-center justify-center gap-2 ${
-                  (targetCount * 100 > availableCredits) 
-                  ? 'bg-red-500/10 text-red-500 border border-red-500/20 cursor-not-allowed' 
-                  : isDeployingEngine 
+                  isDeployingEngine 
                   ? 'bg-[#14a800]/50 text-white cursor-wait' 
                   : 'bg-[#14a800] hover:bg-[#118c00] text-white'
                 }`}
               >
                 {isDeployingEngine ? (
                   <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span> Deploying...</>
-                ) : (targetCount * 100 > availableCredits) ? (
-                  'Insufficient Credits'
                 ) : (
                   'Confirm & Deploy'
                 )}
