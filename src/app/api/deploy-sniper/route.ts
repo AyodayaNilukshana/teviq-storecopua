@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
-import { createSniperClient } from '@/utils/supabase-sniper'
 import { createClient } from '@supabase/supabase-js'
 
 export async function POST(request: Request) {
@@ -36,10 +35,15 @@ export async function POST(request: Request) {
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY! 
     )
-    const supabaseSniper = createSniperClient()
+    
+    // 🔥 FIX: Sniper DB එකට Service Role Key එක පාවිච්චි කරනවා RLS Bypass කරන්න
+    const supabaseSniperAdmin = createClient(
+      process.env.NEXT_PUBLIC_SNIPER_SUPABASE_URL!,
+      process.env.SNIPER_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SNIPER_SUPABASE_ANON_KEY!
+    )
 
     // 1. Get User Profile
-    const { data: profile } = await supabaseSniper
+    const { data: profile } = await supabaseSniperAdmin
       .from('sniper_profiles')
       .select('available_credits, primary_category, portfolio_links')
       .eq('user_email', email)
@@ -53,7 +57,7 @@ export async function POST(request: Request) {
     const userCategory = (profile.primary_category || 'All Categories').toLowerCase().trim();
     const userPortfolio = profile.portfolio_links || '';
 
-    // 2. Fetch ALL Global Jobs (දැන් පරණ ජොබ්ස් 1000ක් පස්සට හොයනවා)
+    // 2. Fetch ALL Global Jobs 
     const { data: allGlobalJobs, error: fetchError } = await supabaseAdmin
       .from('global_upwork_jobs')
       .select('*')
@@ -71,7 +75,7 @@ export async function POST(request: Request) {
         });
     }
 
-    // 4. Filter out jobs the user ALREADY unlocked (ඔයා ඉල්ලපු ලොජික් එක)
+    // 4. Filter out jobs the user ALREADY unlocked 
     const { data: userUnlockedJobs } = await supabaseAdmin
       .from('upwork_jobs')
       .select('external_link')
@@ -136,7 +140,7 @@ export async function POST(request: Request) {
 
     // 8. Deduct Credits
     const newCredits = currentCredits - actualCost
-    await supabaseSniper.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
+    await supabaseSniperAdmin.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
 
     return NextResponse.json({ 
       success: true, 

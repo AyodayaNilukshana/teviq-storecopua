@@ -6,7 +6,7 @@ import { createClient } from '@/utils/supabase'
 import { createSniperClient } from '@/utils/supabase-sniper'
 import Link from 'next/link'
 
-const TELEGRAM_BOT_TOKEN = "8892898131:AAFzNtpyExwoauIHN_SJ02G2YWDUsDjE23w"
+// 🔥 Security Fix: Telegram Bot Token එක මෙතනින් අයින් කරලා Backend API එකට ගෙනිච්චා.
 const TELEGRAM_CHAT_ID = "8737022311"
 
 function BillingContent() {
@@ -133,7 +133,6 @@ function BillingContent() {
 
       const { data: { publicUrl } } = supabaseSniper.storage.from('slips').getPublicUrl(fileName)
 
-      // 🔥 UPDATED: Added .select('id').single() to get the transaction ID
       const { data: dbData, error: dbError } = await supabaseSniper.from('payment_transactions').insert({
         user_email: userEmail,
         amount: parseFloat(price),
@@ -147,12 +146,13 @@ function BillingContent() {
       if (dbError) throw dbError
 
       const formData = new FormData()
+      // 🔥 Security Fix: Backend API එකට යවනවා 'action' එකත් එක්ක
+      formData.append("action", "sendDocument") 
       formData.append("chat_id", TELEGRAM_CHAT_ID)
       formData.append("document", slipFile) 
       formData.append("caption", `💰 *New Manual Payment!*\n\n*User:* ${userEmail}\n*Plan:* ${plan.toUpperCase()}\n*Cycle:* ${cycle}\n*Amount:* $${price} *(Rs. ${lkrAmount?.toLocaleString()})*\n*Method:* Bank Transfer\n*Status:* Pending Approval\n\n[View in Database](${publicUrl})`)
       formData.append("parse_mode", "HTML")
 
-      // 🔥 NEW: Attach the Approve Button to the Telegram Message
       if (dbData && dbData.id) {
         const keyboard = {
           inline_keyboard: [[
@@ -162,7 +162,8 @@ function BillingContent() {
         formData.append("reply_markup", JSON.stringify(keyboard))
       }
 
-      fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument`, {
+      // 🔥 Security Fix: Telegram එකට කෙලින්ම යවන්නේ නෑ. අපේ secure route එකට යවනවා.
+      fetch(`/api/secure-telegram`, {
         method: 'POST',
         body: formData
       }).catch(err => console.error("Background Telegram Error:", err))

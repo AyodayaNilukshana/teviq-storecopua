@@ -15,7 +15,7 @@ export const metadata = {
   openGraph: {
     title: 'Teviq Workspace | Premium Applications',
     description: 'Deploy powerful, AI-driven bots to automate your workflow.',
-    url: 'https://teviq.site',
+    url: 'https://teviq.store',
     siteName: 'Teviq',
     locale: 'en_US',
     type: 'website',

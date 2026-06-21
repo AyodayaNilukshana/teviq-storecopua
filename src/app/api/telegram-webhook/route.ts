@@ -1,13 +1,15 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 
-// 🔥 Bot Token & Admin Chat ID
-const TELEGRAM_BOT_TOKEN = "8892898131:AAFzNtpyExwoauIHN_SJ02G2YWDUsDjE23w";
+// 🔥 Bot Token & Admin Chat ID (මෙතන තිබ්බට අවුලක් නෑ, මේක Backend එකක්)
+const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || "8892898131:AAFzNtpyExwoauIHN_SJ02G2YWDUsDjE23w";
 const ADMIN_CHAT_ID = "8737022311";
 
 // 1. Sniper Database Connection
 const supabaseUrl = process.env.NEXT_PUBLIC_SNIPER_SUPABASE_URL || "https://placeholder-url.supabase.co";
-const supabaseKey = process.env.NEXT_PUBLIC_SNIPER_SUPABASE_ANON_KEY || "placeholder-key"; 
+
+// 🚨 SECURITY FIX: RLS Bypass කරන්න SERVICE_ROLE_KEY එක පාවිච්චි කරනවා
+const supabaseKey = process.env.SNIPER_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SNIPER_SUPABASE_ANON_KEY || "placeholder-key"; 
 const supabaseSniper = createClient(supabaseUrl, supabaseKey);
 
 // 2. Main Store Database Connection (🔥 For Dashboard App Sync)

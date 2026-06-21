@@ -186,6 +186,7 @@ export default function SniperSettings() {
     }
   }
 
+  // Replace handleVerifyTelegram with this:
   const handleVerifyTelegram = async () => {
     if (!formData.telegram_username) {
       setToastAlert({ show: true, type: 'error', message: 'Required: Telegram Username.' })
@@ -196,7 +197,11 @@ export default function SniperSettings() {
     setVerifyingTelegram(true)
     try {
       const cleanUsername = formData.telegram_username.replace('@', '').toLowerCase().trim()
-      const response = await fetch(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/getUpdates`)
+      
+      // 🔥 FIX: Secure API Endpoint එකට Call කරනවා
+      const fd = new FormData();
+      fd.append('action', 'getUpdates');
+      const response = await fetch('/api/secure-telegram', { method: 'POST', body: fd });
       const data = await response.json()
 
       if (data.ok && data.result.length > 0) {
