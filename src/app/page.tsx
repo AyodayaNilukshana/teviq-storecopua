@@ -109,7 +109,7 @@ export default function Home() {
             3. MARQUEE STRIP
         ========================================== */}
         <div className="w-full bg-white border-y border-gray-200 py-6 overflow-hidden">
-          <p className="text-center text-[10px] font-black text-gray-400 mb-6 uppercase tracking-widest">Powered by modern web technologies</p>
+          <p className="text-center text-[10px] font-black text-gray-400 mb-6 uppercase tracking-widest">Powered by Teviq web technologies</p>
           <MarqueeStrip />
         </div>
 
