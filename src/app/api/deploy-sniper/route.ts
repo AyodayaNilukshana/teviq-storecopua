@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { createSniperClient } from '@/utils/supabase-sniper'
+import { createClient } from '@supabase/supabase-js'
 
 export async function POST(request: Request) {
   try {
@@ -10,7 +11,7 @@ export async function POST(request: Request) {
 
     const cookieStore = await cookies()
 
-    // Main Store DB Connection (Jobs තියෙන්නේ මේකේ)
+    // 1. Session එක ගන්න විතරක් මේක පාවිච්චි කරනවා
     const supabaseAuth = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -27,16 +28,21 @@ export async function POST(request: Request) {
       }
     )
 
-    // Sniper DB Connection (Credits වලට)
-    const supabaseSniper = createSniperClient()
-
     const { data: { session }, error: sessionError } = await supabaseAuth.auth.getSession()
     if (sessionError || !session || !session.user.email) {
       return NextResponse.json({ error: "Unauthorized access. Please log in again." }, { status: 401 })
     }
     const email = session.user.email
 
-    // 1. Credits ගාණ ගන්නවා
+    // 🔥 2. THE GOD MODE (Admin Client) - RLS බයිපාස් කරලා අප්ඩේට් කරන්න මේක අත්‍යවශ්‍යයි!
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY! 
+    )
+
+    const supabaseSniper = createSniperClient()
+
+    // 3. Credits බලනවා
     const { data: profile } = await supabaseSniper
       .from('sniper_profiles')
       .select('available_credits')
@@ -50,8 +56,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Insufficient credits. Please upgrade your plan." }, { status: 400 })
     }
 
-    // 2. අන්තිමටම Unlock කරපු ජොබ් එක හොයනවා
-    const { data: latestUnlocked } = await supabaseAuth
+    // 4. අන්තිමටම Unlock කරපු ජොබ් එක හොයනවා (Admin එකෙන්)
+    const { data: latestUnlocked } = await supabaseAdmin
       .from('upwork_jobs')
       .select('created_at')
       .eq('user_email', email)
@@ -60,8 +66,8 @@ export async function POST(request: Request) {
       .limit(1)
       .single()
 
-    // 3. හැංගිලා තියෙන (Locked) ජොබ්ස් අදිනවා 
-    let query = supabaseAuth
+    // 5. හැංගිලා තියෙන (Locked) ජොබ්ස් අදිනවා (Admin එකෙන්)
+    let query = supabaseAdmin
       .from('upwork_jobs')
       .select('id, created_at')
       .eq('user_email', email)
@@ -83,11 +89,10 @@ export async function POST(request: Request) {
       }, { status: 404 })
     }
 
-    // 4. සල්ලි කපන ගාණ හදනවා
+    // 6. සල්ලි කපන ගාණ හදනවා
     const actualUnlockedCount = lockedJobs.length;
     const affordableCount = Math.min(actualUnlockedCount, Math.floor(currentCredits / 100));
     
-    // ⭐ BUG FIX: මෙතනින් තමයි error එක ආවේ. දැන් ඒක හරි!
     if (affordableCount === 0) {
         return NextResponse.json({ error: "Insufficient credits to unlock targets." }, { status: 400 })
     }
@@ -95,15 +100,15 @@ export async function POST(request: Request) {
     const finalJobIdsToUnlock = lockedJobs.slice(0, affordableCount).map(job => job.id);
     const actualCost = affordableCount * 100;
 
-    // 5. ජොබ්ස් ටික Unlock කරනවා
-    const { error: unlockError } = await supabaseAuth
+    // 🔥 7. ජොබ්ස් ටික Unlock කරනවා (Admin Client එක නිසා කිසිම Security අවුලක් නැතුව Update වෙනවා!)
+    const { error: unlockError } = await supabaseAdmin
       .from('upwork_jobs')
       .update({ is_unlocked: true })
       .in('id', finalJobIdsToUnlock);
 
     if (unlockError) throw unlockError;
 
-    // 6. අලුත් Credits ගාණ අප්ඩේට් කරනවා
+    // 8. අලුත් Credits ගාණ අප්ඩේට් කරනවා
     const newCredits = currentCredits - actualCost
     await supabaseSniper
       .from('sniper_profiles')

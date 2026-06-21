@@ -7,6 +7,7 @@ import Link from 'next/link'
 export default function UpworkSniperApp() {
   const [jobs, setJobs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [userEmail, setUserEmail] = useState<string>('')
   
   // Advanced Deployment State
   const [expandedId, setExpandedId] = useState<number | null>(null)
@@ -26,29 +27,24 @@ export default function UpworkSniperApp() {
   const [targetCount, setTargetCount] = useState<number>(5)
   const [isDeployingEngine, setIsDeployingEngine] = useState(false)
 
-  // Professional Alert Modal State
+  // 🔥 Professional Alert Modal State 
   const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error', title: string, message: string, count?: number, cost?: number} | null>(null)
   
   const supabaseAuth = createClient()
   const supabaseSniper = createSniperClient()
 
-  // 🔥 අලුත් Data Fetch Function එක (Frontend Filtering අයින් කරලා තියෙන්නේ)
-  const loadUnlockedJobs = async () => {
-    const { data: { session } } = await supabaseAuth.auth.getSession()
-    if (!session || !session.user.email) return
-
+  // 🔥 අලුත් Data Fetch Function එක (Frontend එකෙන් Filter කරන්නේ නෑ, DB එකෙන් එන ඔක්කොම පෙන්නනවා)
+  const loadUnlockedJobs = async (email: string) => {
     const { data: jobsData } = await supabaseAuth
       .from('upwork_jobs')
       .select('*')
-      .eq('user_email', session.user.email)
+      .eq('user_email', email)
       .eq('is_unlocked', true)
       .order('created_at', { ascending: false })
       .limit(50)
     
     if (jobsData) {
-      // Cover letter එක තියෙන ඒව විතරක් අරගන්නවා.
-      const validJobs = jobsData.filter(j => j.cover_letter && j.cover_letter.trim() !== '')
-      setJobs(validJobs)
+      setJobs(jobsData) 
     }
   }
 
@@ -67,6 +63,7 @@ export default function UpworkSniperApp() {
       }
 
       const email = session.user.email
+      setUserEmail(email)
 
       // 1. Subscription Check
       const { data: sub } = await supabaseAuth
@@ -122,7 +119,7 @@ export default function UpworkSniperApp() {
       }
 
       // 4. මුල් වතාවට Jobs ලෝඩ් කිරීම
-      await loadUnlockedJobs()
+      await loadUnlockedJobs(email)
       setLoading(false)
 
       // 5. Realtime Listener
@@ -135,7 +132,7 @@ export default function UpworkSniperApp() {
           { event: '*', schema: 'public', table: 'upwork_jobs' }, 
           (payload) => {
            const newJob = payload.new as any;
-            if (newJob && newJob.user_email === email && newJob.cover_letter && newJob.is_unlocked) {
+            if (newJob && newJob.user_email === email && newJob.is_unlocked) {
               setJobs((currentJobs) => {
                 if (currentJobs.some(job => job.id === newJob.id)) return currentJobs;
                 return [newJob, ...currentJobs];
@@ -185,6 +182,7 @@ export default function UpworkSniperApp() {
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
+      // Professional Success Alert
       setAlertModal({ 
         show: true, 
         type: 'success', 
@@ -194,8 +192,8 @@ export default function UpworkSniperApp() {
         cost: data.deductedCredits
       });
 
-      // 🔥 පේජ් එක Reload කරන්නේ නැතුව අලුත් Jobs ටික අදිනවා!
-      await loadUnlockedJobs();
+      // Reload Jobs silently
+      await loadUnlockedJobs(userEmail);
 
     } catch (error: any) {
       console.error(error);
