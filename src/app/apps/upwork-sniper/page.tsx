@@ -7,7 +7,6 @@ import Link from 'next/link'
 export default function UpworkSniperApp() {
   const [jobs, setJobs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
-  const [userEmail, setUserEmail] = useState<string>('')
   
   // Advanced Deployment State
   const [expandedId, setExpandedId] = useState<number | null>(null)
@@ -27,24 +26,27 @@ export default function UpworkSniperApp() {
   const [targetCount, setTargetCount] = useState<number>(5)
   const [isDeployingEngine, setIsDeployingEngine] = useState(false)
 
-  // 🔥 NEW: Professional Alert Modal State (මැදින් එන එක)
+  // Professional Alert Modal State
   const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error', title: string, message: string, count?: number, cost?: number} | null>(null)
   
   const supabaseAuth = createClient()
   const supabaseSniper = createSniperClient()
 
-  // ජොබ්ස් ටික අදින අලුත් Function එක (Reload කරන්නේ නැතුව ගන්න)
-  const loadUnlockedJobs = async (email: string) => {
+  // 🔥 අලුත් Data Fetch Function එක (Frontend Filtering අයින් කරලා තියෙන්නේ)
+  const loadUnlockedJobs = async () => {
+    const { data: { session } } = await supabaseAuth.auth.getSession()
+    if (!session || !session.user.email) return
+
     const { data: jobsData } = await supabaseAuth
       .from('upwork_jobs')
       .select('*')
-      .eq('user_email', email)
+      .eq('user_email', session.user.email)
       .eq('is_unlocked', true)
       .order('created_at', { ascending: false })
       .limit(50)
     
     if (jobsData) {
-      // Frontend එකෙන් ලස්සනට Filter කරනවා (Database Errors මඟහරින්න)
+      // Cover letter එක තියෙන ඒව විතරක් අරගන්නවා.
       const validJobs = jobsData.filter(j => j.cover_letter && j.cover_letter.trim() !== '')
       setJobs(validJobs)
     }
@@ -65,7 +67,6 @@ export default function UpworkSniperApp() {
       }
 
       const email = session.user.email
-      setUserEmail(email)
 
       // 1. Subscription Check
       const { data: sub } = await supabaseAuth
@@ -121,7 +122,7 @@ export default function UpworkSniperApp() {
       }
 
       // 4. මුල් වතාවට Jobs ලෝඩ් කිරීම
-      await loadUnlockedJobs(email)
+      await loadUnlockedJobs()
       setLoading(false)
 
       // 5. Realtime Listener
@@ -184,7 +185,6 @@ export default function UpworkSniperApp() {
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
-      // 🔥 Professional Success Alert එක (මැදින් එන)
       setAlertModal({ 
         show: true, 
         type: 'success', 
@@ -195,12 +195,11 @@ export default function UpworkSniperApp() {
       });
 
       // 🔥 පේජ් එක Reload කරන්නේ නැතුව අලුත් Jobs ටික අදිනවා!
-      await loadUnlockedJobs(userEmail);
+      await loadUnlockedJobs();
 
     } catch (error: any) {
       console.error(error);
       setIsDeployModalOpen(false);
-      // 🔥 Professional Error Alert එක
       setAlertModal({ show: true, type: 'error', title: 'Deployment Failed', message: error.message || "An error occurred during deployment. Please try again." })
     } finally {
       setIsDeployingEngine(false);
@@ -266,17 +265,6 @@ export default function UpworkSniperApp() {
     }, 600) 
   }
 
-  const filteredJobs = jobs.filter(job => {
-    if (!userProfile) return true;
-    if (userProfile.primary_category === 'All Categories') return true;
-    if (!job.category) return false;
-    
-    const userCat = userProfile.primary_category.toLowerCase();
-    const jobCat = job.category.toLowerCase();
-    
-    return jobCat.includes(userCat) || userCat.includes(jobCat);
-  });
-
   return (
     <div className="min-h-screen bg-[#111111] text-slate-300 font-sans pb-32 selection:bg-[#14a800]/30 selection:text-white">
       
@@ -327,12 +315,11 @@ export default function UpworkSniperApp() {
         </div>
       )}
 
-      {/* 🔥 PROFESSIONAL ALERT MODAL (Success/Error) */}
+      {/* 🔥 PROFESSIONAL ALERT MODAL */}
       {alertModal?.show && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 animate-in fade-in">
           <div className={`bg-[#1A1A1A] border w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-center p-8 relative ${alertModal.type === 'success' ? 'border-[#14a800]' : 'border-red-500'}`}>
             
-            {/* Icon */}
             <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 ${alertModal.type === 'success' ? 'bg-[#14a800]/20 text-[#14a800]' : 'bg-red-500/20 text-red-500'}`}>
               {alertModal.type === 'success' ? (
                 <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
@@ -344,7 +331,6 @@ export default function UpworkSniperApp() {
             <h3 className="text-2xl font-black text-white mb-2 uppercase tracking-tight">{alertModal.title}</h3>
             <p className="text-slate-400 text-sm mb-6 leading-relaxed">{alertModal.message}</p>
             
-            {/* Success Details Box */}
             {alertModal.type === 'success' && alertModal.count !== undefined && (
               <div className="bg-[#0D0D0D] border border-[#333] rounded-xl p-4 mb-8 text-left">
                 <div className="flex justify-between items-center mb-2">
@@ -399,18 +385,16 @@ export default function UpworkSniperApp() {
               <div>
                 <h2 className="text-3xl font-bold text-white tracking-tight">Intelligence Dashboard</h2>
                 <p className="text-slate-400 text-sm font-medium mt-1">
-                  {filteredJobs.length} targets acquired for: <span className="text-[#14a800]">{userProfile?.primary_category}</span>
+                  {jobs.length} targets acquired for: <span className="text-[#14a800]">{userProfile?.primary_category}</span>
                 </p>
               </div>
               
               <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                {/* Credits Display */}
                 <div className="bg-[#1A1A1A] border border-[#333] text-slate-300 text-sm px-5 py-2.5 rounded-lg font-semibold flex items-center gap-3 shadow-inner">
                   <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></div>
                   Credits Available: <span className="text-white font-mono text-lg">{availableCredits}</span>
                 </div>
                 
-                {/* Deploy Button */}
                 <button 
                   onClick={() => setIsDeployModalOpen(true)}
                   className="bg-[#14a800] hover:bg-[#118c00] text-white font-bold py-2.5 px-6 rounded-lg shadow-[0_0_15px_rgba(20,168,0,0.3)] hover:shadow-[0_0_25px_rgba(20,168,0,0.5)] flex items-center gap-2 transition-all transform hover:-translate-y-0.5"
@@ -429,7 +413,7 @@ export default function UpworkSniperApp() {
               </div>
             ) : (
               <div className="bg-[#1A1A1A] rounded-lg border border-[#333] overflow-x-auto shadow-2xl">
-                {filteredJobs.length === 0 ? (
+                {jobs.length === 0 ? (
                   <div className="p-16 text-center flex flex-col items-center">
                     <svg className="w-12 h-12 text-[#333] mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
                     <p className="text-slate-500 text-sm font-mono uppercase tracking-widest">No targets acquired yet. Click 'Deploy Sniper' to scan the network.</p>
@@ -447,7 +431,7 @@ export default function UpworkSniperApp() {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredJobs.map((job) => {
+                      {jobs.map((job) => {
                         const isExpanded = expandedId === job.id
                         const isDeploying = deployingId === job.id
                         const hasDeployed = deployedJobs.includes(job.id) 
@@ -522,7 +506,6 @@ export default function UpworkSniperApp() {
                               </td>
                             </tr>
 
-                            {/* EXPANDED DEPLOYING LOGS */}
                             {isDeploying && (
                               <tr>
                                 <td colSpan={6} className="p-0 border-b border-[#222]">
@@ -536,7 +519,6 @@ export default function UpworkSniperApp() {
                               </tr>
                             )}
 
-                            {/* EXPANDED AI PAYLOAD VIEW */}
                             {isExpanded && !isDeploying && (
                               <tr>
                                 <td colSpan={6} className="p-0 border-b border-[#222]">
