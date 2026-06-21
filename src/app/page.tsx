@@ -149,7 +149,7 @@ export default function Home() {
                 <div className="w-3 h-3 bg-red-400 rounded-full"></div>
                 <div className="w-3 h-3 bg-amber-400 rounded-full"></div>
                 <div className="w-3 h-3 bg-green-400 rounded-full"></div>
-                <div className="ml-4 bg-white px-3 py-1 rounded text-[10px] font-mono text-gray-400 border border-gray-200">dashboard.teviq.com</div>
+                <div className="ml-4 bg-white px-3 py-1 rounded text-[10px] font-mono text-gray-400 border border-gray-200">dashboard.teviq.store</div>
               </div>
               <div className="p-6">
                 <div className="flex justify-between items-center mb-6 pb-4 border-b border-gray-100">
