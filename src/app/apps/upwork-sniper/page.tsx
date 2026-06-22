@@ -102,7 +102,7 @@ export default function UpworkSniperApp() {
     return () => { isMounted = false; if (channel) supabaseAuth.removeChannel(channel) }
   }, []) 
 
-  // 🔥 THE NEW SERVER-SIDE DEPLOYMENT LOGIC (1 API Call, Lightning Fast)
+  // 🔥 Server-Side Deployment (Instant & Bulletproof UI Update)
   const handleConfirmDeployment = async () => {
     const expectedCost = targetCount * 100; 
     
@@ -135,16 +135,26 @@ export default function UpworkSniperApp() {
       setAvailableCredits(data.newCredits);
       setIsDeployModalOpen(false);
       
+      // 🔥 BULLETPROOF FIX: Directly inject the newly generated jobs into the UI state instantly!
+      if (data.insertedJobs && data.insertedJobs.length > 0) {
+        setJobs(prevJobs => {
+          const existingIds = new Set(prevJobs.map(j => j.id));
+          const trulyNew = data.insertedJobs.filter((j: any) => !existingIds.has(j.id));
+          return [...trulyNew, ...prevJobs];
+        });
+      } else {
+        // Fallback just in case
+        await loadUnlockedJobs(userEmail);
+      }
+      
       setAlertModal({ 
         show: true, 
         type: 'success', 
         title: 'Targets Acquired!', 
-        message: 'The sniper engine successfully extracted new payloads to your dashboard.',
+        message: 'The Intelligence Engine successfully extracted new payloads to your dashboard.',
         count: data.unlockedCount,
         cost: data.deductedCredits
       });
-
-      await loadUnlockedJobs(userEmail);
 
     } catch (error: any) {
       console.error(error);
@@ -482,7 +492,7 @@ export default function UpworkSniperApp() {
               ) : (
                 <div className="bg-[#0D0D0D] border border-[#333] rounded-xl p-6 mb-6 text-center">
                   <div className="w-12 h-12 border-4 border-[#333] border-t-[#14a800] rounded-full animate-spin mx-auto mb-4"></div>
-                  <p className="text-[#14a800] font-mono text-xs uppercase tracking-widest">Connecting to Groq Engine...</p>
+                  <p className="text-[#14a800] font-mono text-xs uppercase tracking-widest">Connecting to Intelligence Engine...</p>
                   <p className="text-slate-500 text-[10px] mt-2">Please wait, analyzing blueprints.</p>
                 </div>
               )}
