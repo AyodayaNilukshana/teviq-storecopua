@@ -26,6 +26,10 @@ export default function UpworkSniperApp() {
   const [targetCount, setTargetCount] = useState<number>(5)
   const [isDeployingEngine, setIsDeployingEngine] = useState(false)
   
+  // 🔥 Tracking States for the Real-time stream
+  const [processingCount, setProcessingCount] = useState<number>(0)
+  const [processingText, setProcessingText] = useState<string>('')
+
   const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error' | 'buy_credits', title: string, message: string, count?: number, cost?: number} | null>(null)
   
   const supabaseAuth = createClient()
@@ -102,7 +106,7 @@ export default function UpworkSniperApp() {
     return () => { isMounted = false; if (channel) supabaseAuth.removeChannel(channel) }
   }, []) 
 
-  // 🔥 Server-Side Deployment (Instant & Bulletproof UI Update)
+  // 🔥 THE QUEUED & STREAMING REAL-TIME LOGIC
   const handleConfirmDeployment = async () => {
     const expectedCost = targetCount * 100; 
     
@@ -115,53 +119,82 @@ export default function UpworkSniperApp() {
     setIsDeployingEngine(true);
     
     try {
-      const response = await fetch('/api/deploy-sniper', {
+      // 1. Fetch raw targets from DB
+      const resRaw = await fetch('/api/deploy-sniper', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targets: targetCount })
+        body: JSON.stringify({ action: 'fetch_raw', targets: targetCount })
       });
+      const dataRaw = await resRaw.json();
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        if (data.error && data.error.includes("Insufficient credits")) {
-           setIsDeployModalOpen(false);
-           setAlertModal({ show: true, type: 'buy_credits', title: 'Insufficient Credits', message: 'Please top up your balance to continue.' })
-           return;
-        }
-        throw new Error(data.error || "Failed to deploy sniper");
+      if (!resRaw.ok) {
+        throw new Error(dataRaw.error || "Failed to fetch targets");
       }
 
-      setAvailableCredits(data.newCredits);
+      const { rawJobs, profile } = dataRaw;
+
+      // 2. CLOSE MODAL IMMEDIATELY! Start background queue
       setIsDeployModalOpen(false);
+      setIsDeployingEngine(false);
+      setProcessingCount(rawJobs.length); 
       
-      // 🔥 BULLETPROOF FIX: Directly inject the newly generated jobs into the UI state instantly!
-      if (data.insertedJobs && data.insertedJobs.length > 0) {
-        setJobs(prevJobs => {
-          const existingIds = new Set(prevJobs.map(j => j.id));
-          const trulyNew = data.insertedJobs.filter((j: any) => !existingIds.has(j.id));
-          return [...trulyNew, ...prevJobs];
-        });
-      } else {
-        // Fallback just in case
-        await loadUnlockedJobs(userEmail);
+      let successfulCount = 0;
+
+      // 3. Process jobs ONE BY ONE sequentially
+      for (let i = 0; i < rawJobs.length; i++) {
+        setProcessingText(`Extracting target ${i + 1} of ${rawJobs.length}...`);
+        
+        try {
+          const resSingle = await fetch('/api/deploy-sniper', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'process_single', job: rawJobs[i], profile: profile })
+          });
+
+          if (resSingle.ok) {
+            const singleData = await resSingle.json();
+            
+            // 🔥 POP THE NEW JOB INSTANTLY INTO THE DASHBOARD!
+            setJobs(prevJobs => {
+               if (prevJobs.some(j => j.id === singleData.newJob.id)) return prevJobs;
+               return [singleData.newJob, ...prevJobs];
+            });
+            
+            setAvailableCredits(singleData.newCredits);
+            setShowNewJobAlert(true);
+            setTimeout(() => setShowNewJobAlert(false), 3000);
+            successfulCount++;
+          } else {
+             const errData = await resSingle.json();
+             console.error("Job Failed:", errData);
+          }
+        } catch (e) {
+          console.error("Network Error for single job:", e);
+        }
+
+        // 🔥 Small delay to safely manage Groq TPM limits
+        if (i < rawJobs.length - 1) {
+           await new Promise(resolve => setTimeout(resolve, 2000));
+        }
       }
-      
+
+      // Finish Processing
+      setProcessingCount(0);
       setAlertModal({ 
         show: true, 
         type: 'success', 
-        title: 'Targets Acquired!', 
-        message: 'The Intelligence Engine successfully extracted new payloads to your dashboard.',
-        count: data.unlockedCount,
-        cost: data.deductedCredits
+        title: 'Deployment Complete!', 
+        message: 'The Intelligence Engine successfully extracted new payloads.',
+        count: successfulCount,
+        cost: successfulCount * 100
       });
 
     } catch (error: any) {
       console.error(error);
       setIsDeployModalOpen(false);
-      setAlertModal({ show: true, type: 'error', title: 'Deployment Failed', message: error.message || "An error occurred during deployment. Please try again." })
-    } finally {
       setIsDeployingEngine(false);
+      setProcessingCount(0);
+      setAlertModal({ show: true, type: 'error', title: 'Deployment Failed', message: error.message || "An error occurred." })
     }
   }
 
@@ -258,12 +291,23 @@ export default function UpworkSniperApp() {
         </div>
       )}
 
-      {/* 🔥 ALERT MODAL */}
+      {/* 🔥 BACKGROUND PROCESSING UI WITH DYNAMIC TEXT */}
+      {processingCount > 0 && (
+        <div className="fixed bottom-6 right-6 z-50 bg-[#1A1A1A] border border-[#333] p-4 rounded-xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-4">
+           <div className="w-8 h-8 border-2 border-[#333] border-t-[#14a800] rounded-full animate-spin"></div>
+           <div>
+             <div className="text-sm font-bold text-white">Extracting Payloads</div>
+             <div className="text-xs text-[#14a800] font-mono tracking-widest uppercase mt-0.5">{processingText}</div>
+           </div>
+        </div>
+      )}
+
+      {/* ALERT MODAL */}
       {alertModal?.show && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[60] flex items-center justify-center p-4 animate-in fade-in">
           <div className={`bg-[#1A1A1A] border w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 text-center p-8 relative ${alertModal.type === 'success' ? 'border-[#14a800]' : alertModal.type === 'buy_credits' ? 'border-amber-500' : 'border-red-500'}`}>
             <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 ${alertModal.type === 'success' ? 'bg-[#14a800]/20 text-[#14a800]' : alertModal.type === 'buy_credits' ? 'bg-amber-500/20 text-amber-500' : 'bg-red-500/20 text-red-500'}`}>
-              {alertModal.type === 'success' ? <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg> : <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
+              {alertModal.type === 'success' ? <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg> : <svg className="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
             </div>
             <h3 className="text-2xl font-black text-white mb-2 uppercase tracking-tight">{alertModal.title}</h3>
             <p className="text-slate-400 text-sm mb-6 leading-relaxed">{alertModal.message}</p>
