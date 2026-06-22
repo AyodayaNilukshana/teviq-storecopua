@@ -3,6 +3,77 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 
+// 🔥 Helper Function to generate Hyper-Personalized Proposals via text.pollinations.ai
+async function generatePersonalizedProposal(job: any, profile: any) {
+  const prompt = `You are a master direct-response copywriter and an expert in "${profile.primary_category}". Your goal is to write a highly persuasive, results-focused cover letter that a top 1% freelancer can copy and paste to get an interview.
+
+CLIENT'S JOB POSTING:
+- Title: ${job.job_title}
+- Description: ${job.raw_description || job.summary}
+
+FREELANCER PROFILE (Use this to personalize the proposal):
+- Skills: ${profile.skills || 'General Expertise'}
+- Background/Bio: ${profile.bio || 'Experienced Professional'}
+
+STRICT RULES FOR THE COVER LETTER (THE "HONEST PAS" FRAMEWORK):
+1. ZERO AI FLUFF: No "I hope this finds you well" or "I am writing to apply". Sound like a highly skilled, confident human expert.
+2. THE HOOK (First Line): Start directly by diagnosing their core problem or identifying what they actually need. 
+   - Example: "Most ${profile.primary_category} freelancers focus on [basic task]. Based on your description, you need someone who focuses on [business result]."
+3. THE SOLUTION & PROOF (Body): Briefly explain how you approach this using the Freelancer Profile provided. Focus on business results, strategy, and efficient execution. Use bullet points if it helps readability. Do NOT use fake years of experience.
+4. PORTFOLIO PLACEHOLDER: You must include exactly this text: "[Insert Link to Portfolio]"
+5. THE CLOSING: End with exactly ONE relevant question about their project or business to start a conversation.
+6. LENGTH: 80 - 150 words. Extremely concise and impactful.
+
+STRICT RULES FOR SMART PRICING:
+- MUST BE EXTREMELY SHORT (Max 5 words). 
+- E.g., "$30/hr - Fair Value" OR "$250 Fixed - Scope Based".
+
+Return ONLY a valid JSON object matching exactly this structure:
+{
+  "smart_pricing": "<Short pricing string>",
+  "client_flags": "<🟢 Green: 1 positive | 🚩 Red: 1 risk>",
+  "questions": ["<1 highly technical question to ask the client>"],
+  "cover_letter": "<The finalized cover letter following the rules above>",
+  "opportunity_score": <Integer 80-100>,
+  "opportunity_reasons": ["<Why this freelancer is perfect for this>"],
+  "win_probability": <Integer 80-100>,
+  "win_reasons": ["<Why they will hire this freelancer>"],
+  "competition_level": "<High | Medium | Low>",
+  "budget_reality": "<Underpaying | Fair | Premium>",
+  "best_time_to_apply": "<Immediately | Low Urgency>",
+  "urgency_level": "<Urgent | Normal>",
+  "scope_creep_risk": <Integer 0-100>,
+  "client_psychology": "<What is the client's true pain point here?>",
+  "first_line_hook": "<A 1-sentence punchy hook diagnosing their problem without greetings>"
+}`;
+
+  try {
+    const res = await fetch("[https://text.pollinations.ai/openai](https://text.pollinations.ai/openai)", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ role: "user", content: prompt }],
+        jsonMode: true,
+        model: "gpt-4o"
+      })
+    });
+
+    if (!res.ok) throw new Error("AI API Failed");
+    
+    const data = await res.json();
+    let text = data?.choices?.[0]?.message?.content || "";
+    
+    // 🔥 BUG FIX: Safely remove markdown code blocks without breaking the code syntax!
+    const codeMarker = '`' + '`' + '`'; 
+    text = text.replace(new RegExp(codeMarker + 'json', 'g'), '').replace(new RegExp(codeMarker, 'g'), '').trim();
+    
+    return JSON.parse(text);
+  } catch (error) {
+    console.error("AI Generation Error for job:", job.job_title, error);
+    return null; 
+  }
+}
+
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
@@ -36,16 +107,15 @@ export async function POST(request: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY! 
     )
     
-    // 🔥 FIX: Sniper DB එකට Service Role Key එක පාවිච්චි කරනවා RLS Bypass කරන්න
     const supabaseSniperAdmin = createClient(
       process.env.NEXT_PUBLIC_SNIPER_SUPABASE_URL!,
       process.env.SNIPER_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SNIPER_SUPABASE_ANON_KEY!
     )
 
-    // 1. Get User Profile
+    // 1. Get User Profile 
     const { data: profile } = await supabaseSniperAdmin
       .from('sniper_profiles')
-      .select('available_credits, primary_category, portfolio_links')
+      .select('available_credits, primary_category, portfolio_links, bio, skills')
       .eq('user_email', email)
       .single()
 
@@ -95,59 +165,74 @@ export async function POST(request: Request) {
     if (affordableCount === 0) return NextResponse.json({ error: "Insufficient credits." }, { status: 400 })
 
     const jobsToUnlock = freshJobs.slice(0, affordableCount);
-    const actualCost = affordableCount * 100;
 
-    // 6. Prepare data
-    const insertData = jobsToUnlock.map(job => {
-      let finalCoverLetter = job.cover_letter || "";
-      if (userPortfolio && userPortfolio !== 'N/A') {
-          const firstLink = userPortfolio.split(',')[0].trim();
-          finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, firstLink);
-      } else {
-          finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
-      }
+    // 6. 🔥 THE MAGIC: Generate proposals concurrently!
+    const processedJobsRaw = await Promise.all(
+      jobsToUnlock.map(async (job) => {
+        const aiData = await generatePersonalizedProposal(job, profile);
+        
+        // If AI generation failed for this specific job, skip it
+        if (!aiData) return null;
 
-      return {
-        user_email: email,
-        job_title: job.job_title,
-        category: job.category,
-        external_link: job.external_link,
-        budget: job.budget,
-        summary: job.summary,
-        smart_pricing: job.smart_pricing,
-        client_flags: job.client_flags,
-        questions: job.questions,
-        cover_letter: finalCoverLetter.trim(),
-        opportunity_score: job.opportunity_score,
-        opportunity_reasons: job.opportunity_reasons,
-        win_probability: job.win_probability,
-        win_reasons: job.win_reasons,
-        scam_signals: job.scam_signals,
-        competition_level: job.competition_level,
-        budget_reality: job.budget_reality,
-        best_time_to_apply: job.best_time_to_apply,
-        urgency_level: job.urgency_level,
-        scope_creep_risk: job.scope_creep_risk,
-        client_psychology: job.client_psychology,
-        first_line_hook: job.first_line_hook,
-        is_unlocked: true 
-      }
-    });
+        // Portfolio Link Replacement
+        let finalCoverLetter = aiData.cover_letter || "";
+        if (userPortfolio && userPortfolio !== 'N/A') {
+            const firstLink = userPortfolio.split(',')[0].trim();
+            finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, firstLink);
+        } else {
+            finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
+        }
 
-    // 7. Insert Custom Jobs
+        return {
+          user_email: email,
+          job_title: job.job_title,
+          category: job.category,
+          external_link: job.external_link,
+          budget: job.budget,
+          summary: job.summary, 
+          smart_pricing: aiData.smart_pricing,
+          client_flags: aiData.client_flags,
+          questions: aiData.questions,
+          cover_letter: finalCoverLetter.trim(),
+          opportunity_score: aiData.opportunity_score,
+          opportunity_reasons: aiData.opportunity_reasons,
+          win_probability: aiData.win_probability,
+          win_reasons: aiData.win_reasons,
+          scam_signals: job.scam_signals || "Low", 
+          competition_level: aiData.competition_level,
+          budget_reality: aiData.budget_reality,
+          best_time_to_apply: aiData.best_time_to_apply,
+          urgency_level: aiData.urgency_level,
+          scope_creep_risk: aiData.scope_creep_risk,
+          client_psychology: aiData.client_psychology,
+          first_line_hook: aiData.first_line_hook,
+          is_unlocked: true 
+        }
+      })
+    );
+
+    // 7. Filter out any failed AI generations
+    const insertData = processedJobsRaw.filter(j => j !== null);
+
+    if (insertData.length === 0) {
+      return NextResponse.json({ error: "AI Engine failed to generate proposals. Please try again. No credits were deducted." }, { status: 500 })
+    }
+
+    // 8. Insert Custom Personalized Jobs
     const { error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(insertData)
     if (insertError) throw insertError
 
-    // 8. Deduct Credits
+    // 9. Deduct Credits (Only for successfully generated ones)
+    const actualCost = insertData.length * 100;
     const newCredits = currentCredits - actualCost
     await supabaseSniperAdmin.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
 
     return NextResponse.json({ 
       success: true, 
       newCredits: newCredits,
-      unlockedCount: affordableCount,
+      unlockedCount: insertData.length,
       deductedCredits: actualCost,
-      message: `Successfully pulled ${affordableCount} targets!`
+      message: `Successfully generated and pulled ${insertData.length} targets!`
     })
 
   } catch (error: any) {
