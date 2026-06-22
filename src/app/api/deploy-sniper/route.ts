@@ -17,7 +17,7 @@ function extractPortfolioUrl(portfolioData: any): string {
   return "";
 }
 
-// 🔥 STRICTLY GROQ AI ENGINE (NO FALLBACKS - WILL THROW EXACT ERROR IF FAILED)
+// 🔥 STRICTLY GROQ AI ENGINE (UPDATED TO LATEST MODEL)
 async function generatePersonalizedProposal(job: any, profile: any) {
   const prompt = `You are a master direct-response copywriter and an expert in "${profile.primary_category}". Your goal is to write a highly persuasive, results-focused cover letter that a top 1% freelancer can copy and paste to get an interview.
 
@@ -69,13 +69,12 @@ Return ONLY a valid JSON object matching exactly this structure:
       "Content-Type": "application/json"
     },
     body: JSON.stringify({
-      model: "llama3-8b-8192", // Super fast Groq Model
+      model: "llama-3.1-8b-instant", // 🔥 CHANGED TO THE LATEST SUPPORTED GROQ MODEL
       messages: [{ role: "user", content: prompt }],
       response_format: { type: "json_object" } 
     })
   });
 
-  // 🔥 Explicitly capture and throw Groq errors
   if (!groqRes.ok) {
     const errorData = await groqRes.json().catch(() => ({}));
     console.error("Groq API Rejected:", errorData);
@@ -153,10 +152,9 @@ export async function POST(request: Request) {
 
     const jobsToUnlock = freshJobs.slice(0, affordableCount);
 
-    // 3. Generate Proposals Server-Side (WITH STRICT GROQ)
+    // 3. Generate Proposals Server-Side
     const processedJobsRaw = await Promise.all(
       jobsToUnlock.map(async (job) => {
-        // 🔥 This will now THROW an error if Groq fails, stopping the whole process safely.
         const aiData = await generatePersonalizedProposal(job, profile);
         
         let finalCoverLetter = aiData.cover_letter || "";
@@ -216,7 +214,6 @@ export async function POST(request: Request) {
 
   } catch (error: any) {
     console.error("Sniper Deployment API Error:", error)
-    // 🔥 Send the exact Groq error back to the frontend Modal!
     return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 })
   }
 }
