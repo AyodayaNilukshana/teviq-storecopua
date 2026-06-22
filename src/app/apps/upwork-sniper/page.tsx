@@ -3,7 +3,76 @@ import React, { useEffect, useState } from 'react'
 import { createClient } from '@/utils/supabase'
 import { createSniperClient } from '@/utils/supabase-sniper'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation' // 🔥 Added for redirection
+import { useRouter } from 'next/navigation'
+
+// 🔥 THE CLIENT-SIDE DISTRIBUTED AI ENGINE (Runs on User's Browser to bypass IP limits!)
+async function generatePersonalizedProposal(job: any, profile: any) {
+  const prompt = `You are a master direct-response copywriter and an expert in "${profile.primary_category}". Your goal is to write a highly persuasive, results-focused cover letter that a top 1% freelancer can copy and paste to get an interview.
+
+CLIENT'S JOB POSTING:
+- Title: ${job.job_title}
+- Description: ${job.raw_description || job.summary}
+
+FREELANCER PROFILE:
+- Skills: ${profile.skills || 'General Expertise'}
+- Background/Bio: ${profile.bio || 'Experienced Professional'}
+
+STRICT RULES:
+1. ZERO AI FLUFF: No "I hope this finds you well". Sound human.
+2. THE HOOK (First Line): Start by diagnosing their core problem.
+3. THE SOLUTION & PROOF (Body): Briefly explain how you approach this using the Freelancer Profile provided. 
+4. PORTFOLIO PLACEHOLDER: Include exactly: "[Insert Link to Portfolio]"
+5. THE CLOSING: End with ONE relevant question.
+6. LENGTH: 80 - 150 words. Extremely concise.
+7. PRICING: Max 5 words (e.g., "$30/hr - Fair Value").
+
+Return ONLY a valid JSON object matching exactly this structure:
+{
+  "smart_pricing": "...",
+  "client_flags": "...",
+  "questions": ["..."],
+  "cover_letter": "...",
+  "opportunity_score": 90,
+  "opportunity_reasons": ["..."],
+  "win_probability": 85,
+  "win_reasons": ["..."],
+  "competition_level": "...",
+  "budget_reality": "...",
+  "best_time_to_apply": "...",
+  "urgency_level": "...",
+  "scope_creep_risk": 20,
+  "client_psychology": "...",
+  "first_line_hook": "..."
+}`;
+
+  try {
+    const res = await fetch("https://text.pollinations.ai/openai", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ role: "user", content: prompt }],
+        jsonMode: true,
+        model: "gpt-4o"
+      })
+    });
+
+    if (!res.ok) throw new Error("API Failed");
+    
+    const data = await res.json();
+    let text = data?.choices?.[0]?.message?.content || "";
+    
+    // Safely extract JSON
+    const startIndex = text.indexOf('{');
+    const endIndex = text.lastIndexOf('}');
+    if (startIndex !== -1 && endIndex !== -1 && endIndex > startIndex) {
+        return JSON.parse(text.substring(startIndex, endIndex + 1));
+    }
+    return null;
+  } catch (error) {
+    console.error("Local AI Generation Failed:", error);
+    return null; 
+  }
+}
 
 export default function UpworkSniperApp() {
   const [jobs, setJobs] = useState<any[]>([])
@@ -27,13 +96,14 @@ export default function UpworkSniperApp() {
   const [isDeployModalOpen, setIsDeployModalOpen] = useState(false)
   const [targetCount, setTargetCount] = useState<number>(5)
   const [isDeployingEngine, setIsDeployingEngine] = useState(false)
+  const [deployStatusText, setDeployStatusText] = useState<string>('') // 🔥 Status Text for Modal
 
-  // 🔥 Alert Modal State (Updated to handle "buy_credits" type)
+  // Alert Modal State
   const [alertModal, setAlertModal] = useState<{show: boolean, type: 'success' | 'error' | 'buy_credits', title: string, message: string, count?: number, cost?: number} | null>(null)
   
   const supabaseAuth = createClient()
   const supabaseSniper = createSniperClient()
-  const router = useRouter() // 🔥 Initialize router
+  const router = useRouter() 
 
   // Data Fetch Function
   const loadUnlockedJobs = async (email: string) => {
@@ -157,14 +227,12 @@ export default function UpworkSniperApp() {
     }
   }, []) 
 
-  // The Deployment Action
+  // 🔥 THE DISTRIBUTED DEPLOYMENT LOGIC (PLAN A)
   const handleConfirmDeployment = async () => {
     const expectedCost = targetCount * 100; 
     
-    // 🔥 Check credits before fetching
     if (expectedCost > availableCredits) {
-      setIsDeployModalOpen(false); // Close deploy modal
-      // Show custom Buy Credits modal
+      setIsDeployModalOpen(false); 
       setAlertModal({ 
         show: true, 
         type: 'buy_credits', 
@@ -177,30 +245,92 @@ export default function UpworkSniperApp() {
     setIsDeployingEngine(true);
     
     try {
-      const response = await fetch('/api/deploy-sniper', {
+      // Step 1: Fetch Raw Jobs from API
+      setDeployStatusText("Securely fetching target blueprints...");
+      const resRaw = await fetch('/api/deploy-sniper', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ targets: targetCount })
+        body: JSON.stringify({ action: 'fetch_raw', targets: targetCount })
       });
+      const dataRaw = await resRaw.json();
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        // 🔥 If API returns "Insufficient credits", show Buy Credits modal
-        if (data.error && data.error.includes("Insufficient credits")) {
+      if (!resRaw.ok) {
+        if (dataRaw.error && dataRaw.error.includes("Insufficient credits")) {
            setIsDeployModalOpen(false);
-           setAlertModal({ 
-             show: true, 
-             type: 'buy_credits', 
-             title: 'Insufficient Credits', 
-             message: 'You need more credits to acquire these targets. Please top up your balance to continue.' 
-           })
+           setAlertModal({ show: true, type: 'buy_credits', title: 'Insufficient Credits', message: 'Please top up your balance to continue.' });
            return;
         }
-        throw new Error(data.error || "Failed to deploy sniper");
+        throw new Error(dataRaw.error || "Failed to fetch targets");
       }
 
-      setAvailableCredits(data.newCredits);
+      const { rawJobs, profile } = dataRaw;
+
+      // Step 2: Use Local Browser to Generate AI (Bypass Limits)
+      setDeployStatusText(`Distributed AI Nodes Active. Processing ${rawJobs.length} targets...`);
+      
+      // We can use Promise.all here because it's running from the user's unique IP!
+      const processedJobsRaw = await Promise.all(
+        rawJobs.map(async (job: any) => {
+          const aiData = await generatePersonalizedProposal(job, profile);
+          if (!aiData) return null;
+
+          let finalCoverLetter = aiData.cover_letter || "";
+          const userPortfolio = profile.portfolio_links || '';
+          if (userPortfolio && userPortfolio !== 'N/A') {
+              const firstLink = userPortfolio.split(',')[0].trim();
+              finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, firstLink);
+          } else {
+              finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
+          }
+
+          return {
+            user_email: userEmail,
+            job_title: job.job_title,
+            category: job.category,
+            external_link: job.external_link,
+            budget: job.budget,
+            summary: job.summary, 
+            smart_pricing: aiData.smart_pricing,
+            client_flags: aiData.client_flags,
+            questions: aiData.questions,
+            cover_letter: finalCoverLetter.trim(),
+            opportunity_score: aiData.opportunity_score,
+            opportunity_reasons: aiData.opportunity_reasons,
+            win_probability: aiData.win_probability,
+            win_reasons: aiData.win_reasons,
+            scam_signals: job.scam_signals || "Low", 
+            competition_level: aiData.competition_level,
+            budget_reality: aiData.budget_reality,
+            best_time_to_apply: aiData.best_time_to_apply,
+            urgency_level: aiData.urgency_level,
+            scope_creep_risk: aiData.scope_creep_risk,
+            client_psychology: aiData.client_psychology,
+            first_line_hook: aiData.first_line_hook,
+            is_unlocked: true 
+          };
+        })
+      );
+
+      const validJobs = processedJobsRaw.filter(j => j !== null);
+
+      if (validJobs.length === 0) {
+        throw new Error("AI engine failed to connect from this network. Please try again.");
+      }
+
+      // Step 3: Save and Deduct
+      setDeployStatusText(`Saving ${validJobs.length} structured payloads to your vault...`);
+      const finalCost = validJobs.length * 100;
+
+      const resSave = await fetch('/api/deploy-sniper', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save_and_deduct', generatedJobs: validJobs, expectedCost: finalCost })
+      });
+      const dataSave = await resSave.json();
+
+      if (!resSave.ok) throw new Error(dataSave.error || "Failed to save payloads.");
+
+      setAvailableCredits(dataSave.newCredits);
       setIsDeployModalOpen(false);
       
       setAlertModal({ 
@@ -208,8 +338,8 @@ export default function UpworkSniperApp() {
         type: 'success', 
         title: 'Targets Acquired!', 
         message: 'The sniper engine successfully extracted new payloads to your dashboard.',
-        count: data.unlockedCount,
-        cost: data.deductedCredits
+        count: dataSave.unlockedCount,
+        cost: dataSave.deductedCredits
       });
 
       await loadUnlockedJobs(userEmail);
@@ -220,6 +350,7 @@ export default function UpworkSniperApp() {
       setAlertModal({ show: true, type: 'error', title: 'Deployment Failed', message: error.message || "An error occurred during deployment. Please try again." })
     } finally {
       setIsDeployingEngine(false);
+      setDeployStatusText('');
     }
   }
 
@@ -483,7 +614,6 @@ export default function UpworkSniperApp() {
                             <tr className={`border-b border-[#222] hover:bg-[#202020] transition-colors group ${isExpanded ? 'bg-[#202020]' : ''}`}>
                               
                               <td className="p-4 align-middle">
-                                {/* 🔥 Removed the link from the Title */}
                                 <span className="text-[#14a800] font-bold text-sm block truncate max-w-sm" title={job.job_title}>
                                   {job.job_title}
                                 </span>
@@ -616,7 +746,6 @@ export default function UpworkSniperApp() {
                                           )}
                                           {job.cover_letter}
                                         </div>
-                                        {/* 🔥 The New "Apply on Upwork" Button */}
                                         <div className="bg-[#1A1A1A] border-x border-b border-[#222] rounded-b-lg p-4 flex justify-end">
                                           <a 
                                             href={job.external_link} 
@@ -655,47 +784,53 @@ export default function UpworkSniperApp() {
               <h3 className="text-lg font-bold text-white flex items-center gap-2">
                 <span>🎯</span> Deploy Target Engine
               </h3>
-              <button onClick={() => setIsDeployModalOpen(false)} className="text-slate-400 hover:text-white transition-colors">
+              <button onClick={() => !isDeployingEngine && setIsDeployModalOpen(false)} className={`transition-colors ${isDeployingEngine ? 'text-[#333] cursor-not-allowed' : 'text-slate-400 hover:text-white'}`}>
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
             
             <div className="p-6">
-              <label className="block text-sm font-semibold text-slate-300 mb-2">How many targets do you want to extract? (Max 10)</label>
-              <input 
-                type="number" 
-                min="1" 
-                max="10" 
-                value={targetCount}
-                onChange={(e) => setTargetCount(Math.min(10, Math.max(1, parseInt(e.target.value) || 1)))}
-                className="w-full bg-[#0D0D0D] border border-[#333] text-white rounded-lg p-3 outline-none focus:border-[#14a800] mb-6 font-mono text-lg"
-              />
+              {!isDeployingEngine ? (
+                <>
+                  <label className="block text-sm font-semibold text-slate-300 mb-2">How many targets do you want to extract? (Max 10)</label>
+                  <input 
+                    type="number" 
+                    min="1" 
+                    max="10" 
+                    value={targetCount}
+                    onChange={(e) => setTargetCount(Math.min(10, Math.max(1, parseInt(e.target.value) || 1)))}
+                    className="w-full bg-[#0D0D0D] border border-[#333] text-white rounded-lg p-3 outline-none focus:border-[#14a800] mb-6 font-mono text-lg"
+                  />
 
-              <div className="bg-[#0D0D0D] border border-[#333] rounded-xl p-4 mb-6">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-slate-400 text-sm">Cost per target:</span>
-                  <span className="text-slate-300 font-mono text-sm">100 Credits</span>
+                  <div className="bg-[#0D0D0D] border border-[#333] rounded-xl p-4 mb-6">
+                    <div className="flex justify-between items-center mb-2">
+                      <span className="text-slate-400 text-sm">Cost per target:</span>
+                      <span className="text-slate-300 font-mono text-sm">100 Credits</span>
+                    </div>
+                    <div className="flex justify-between items-center border-t border-[#333] pt-2 mt-2">
+                      <span className="text-white font-bold">Total Cost:</span>
+                      <span className="text-amber-400 font-mono font-bold">{targetCount * 100} Credits</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="bg-[#0D0D0D] border border-[#333] rounded-xl p-6 mb-6 text-center">
+                  <div className="w-12 h-12 border-4 border-[#333] border-t-[#14a800] rounded-full animate-spin mx-auto mb-4"></div>
+                  <p className="text-[#14a800] font-mono text-xs uppercase tracking-widest">{deployStatusText}</p>
+                  <p className="text-slate-500 text-[10px] mt-2">Bypassing firewalls via distributed browser nodes...</p>
                 </div>
-                <div className="flex justify-between items-center border-t border-[#333] pt-2 mt-2">
-                  <span className="text-white font-bold">Total Cost:</span>
-                  <span className="text-amber-400 font-mono font-bold">{targetCount * 100} Credits</span>
-                </div>
-              </div>
+              )}
 
               <button 
                 onClick={handleConfirmDeployment}
                 disabled={isDeployingEngine}
                 className={`w-full py-3 rounded-lg font-bold transition-all flex items-center justify-center gap-2 ${
                   isDeployingEngine 
-                  ? 'bg-[#14a800]/50 text-white cursor-wait' 
-                  : 'bg-[#14a800] hover:bg-[#118c00] text-white'
+                  ? 'bg-[#333] text-slate-500 cursor-not-allowed' 
+                  : 'bg-[#14a800] hover:bg-[#118c00] text-white shadow-[0_0_15px_rgba(20,168,0,0.2)]'
                 }`}
               >
-                {isDeployingEngine ? (
-                  <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span> Deploying...</>
-                ) : (
-                  'Confirm & Deploy'
-                )}
+                {isDeployingEngine ? 'Deployment in progress...' : 'Confirm & Deploy'}
               </button>
             </div>
           </div>
