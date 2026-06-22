@@ -48,7 +48,7 @@ Return ONLY a valid JSON object matching exactly this structure:
 }`;
 
   try {
-    const res = await fetch("[https://text.pollinations.ai/openai](https://text.pollinations.ai/openai)", {
+    const res = await fetch("https://text.pollinations.ai/openai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -58,16 +58,21 @@ Return ONLY a valid JSON object matching exactly this structure:
       })
     });
 
-    if (!res.ok) throw new Error("AI API Failed");
+    if (!res.ok) throw new Error(`API returned status: ${res.status}`);
     
     const data = await res.json();
     let text = data?.choices?.[0]?.message?.content || "";
     
-    // 🔥 BUG FIX: Safely remove markdown code blocks without regular expressions
-    text = text.replace("```json", "");
-    text = text.replace("```", "");
-    text = text.trim();
+    // 🔥 BULLETPROOF JSON EXTRACTOR: AI එක මොන විකාර ලිව්වත් මේකෙන් අල්ලගන්නවා!
+    const startIndex = text.indexOf('{');
+    const endIndex = text.lastIndexOf('}');
     
+    if (startIndex !== -1 && endIndex !== -1 && endIndex > startIndex) {
+        text = text.substring(startIndex, endIndex + 1);
+    } else {
+        throw new Error("No JSON object found in AI response");
+    }
+
     return JSON.parse(text);
   } catch (error) {
     console.error("AI Generation Error for job:", job.job_title, error);
@@ -167,14 +172,13 @@ export async function POST(request: Request) {
 
     const jobsToUnlock = freshJobs.slice(0, affordableCount);
 
-    // 6. 🔥 THE MAGIC: Generate proposals concurrently!
-    const processedJobsRaw = await Promise.all(
-      jobsToUnlock.map(async (job) => {
-        const aiData = await generatePersonalizedProposal(job, profile);
-        
-        // If AI generation failed for this specific job, skip it
-        if (!aiData) return null;
-
+    // 6. 🔥 THE MAGIC: Generate proposals SEQUENTIALLY to prevent Rate Limits!
+    const processedJobsRaw = [];
+    
+    for (const job of jobsToUnlock) {
+      const aiData = await generatePersonalizedProposal(job, profile);
+      
+      if (aiData) {
         // Portfolio Link Replacement
         let finalCoverLetter = aiData.cover_letter || "";
         if (userPortfolio && userPortfolio !== 'N/A') {
@@ -184,7 +188,7 @@ export async function POST(request: Request) {
             finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
         }
 
-        return {
+        processedJobsRaw.push({
           user_email: email,
           job_title: job.job_title,
           category: job.category,
@@ -208,32 +212,33 @@ export async function POST(request: Request) {
           client_psychology: aiData.client_psychology,
           first_line_hook: aiData.first_line_hook,
           is_unlocked: true 
-        }
-      })
-    );
+        });
+      }
+      
+      // 🔥 Delay between requests (1.5 seconds) so Free API doesn't block us!
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
 
-    // 7. Filter out any failed AI generations
-    const insertData = processedJobsRaw.filter(j => j !== null);
-
-    if (insertData.length === 0) {
-      return NextResponse.json({ error: "AI Engine failed to generate proposals. Please try again. No credits were deducted." }, { status: 500 })
+    // 7. Check if anything was successfully generated
+    if (processedJobsRaw.length === 0) {
+      return NextResponse.json({ error: "AI Engine failed to generate proposals (API Rate Limit). Please try again in a few minutes. No credits were deducted." }, { status: 500 })
     }
 
     // 8. Insert Custom Personalized Jobs
-    const { error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(insertData)
+    const { error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(processedJobsRaw)
     if (insertError) throw insertError
 
     // 9. Deduct Credits (Only for successfully generated ones)
-    const actualCost = insertData.length * 100;
+    const actualCost = processedJobsRaw.length * 100;
     const newCredits = currentCredits - actualCost
     await supabaseSniperAdmin.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
 
     return NextResponse.json({ 
       success: true, 
       newCredits: newCredits,
-      unlockedCount: insertData.length,
+      unlockedCount: processedJobsRaw.length,
       deductedCredits: actualCost,
-      message: `Successfully generated and pulled ${insertData.length} targets!`
+      message: `Successfully generated and pulled ${processedJobsRaw.length} targets!`
     })
 
   } catch (error: any) {
