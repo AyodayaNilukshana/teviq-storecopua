@@ -6,8 +6,6 @@ import { createClient } from '@supabase/supabase-js'
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
-    
-    // 🔥 PLAN A: Action එක අනුව වැඩේ වෙනස් වෙනවා (fetch_raw ද save_and_deduct ද කියලා)
     const action = body.action || 'fetch_raw'; 
 
     const cookieStore = await cookies()
@@ -27,35 +25,21 @@ export async function POST(request: Request) {
       }
     )
 
-    const { data: { session } } = await supabaseAuth.auth.getSession()
-    if (!session || !session.user.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    }
-    const email = session.user.email
+    // 🔥 FIX: Warning Fixed! Changed getSession() to getUser() for secure authentication
+    const { data: { user } } = await supabaseAuth.auth.getUser()
+    if (!user || !user.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    const email = user.email
 
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY! 
-    )
-    
-    const supabaseSniperAdmin = createClient(
-      process.env.NEXT_PUBLIC_SNIPER_SUPABASE_URL!,
-      process.env.SNIPER_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SNIPER_SUPABASE_ANON_KEY!
-    )
+    const supabaseAdmin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!)
+    const supabaseSniperAdmin = createClient(process.env.NEXT_PUBLIC_SNIPER_SUPABASE_URL!, process.env.SNIPER_SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SNIPER_SUPABASE_ANON_KEY!)
 
     // ==============================================================
-    // STEP 1: FETCH RAW JOBS (Frontend එකට AI හදන්න Data දෙනවා)
+    // STEP 1: FETCH RAW JOBS 
     // ==============================================================
     if (action === 'fetch_raw') {
         const targets = body.targets || 1 
         
-        // 1. Get User Profile 
-        const { data: profile } = await supabaseSniperAdmin
-          .from('sniper_profiles')
-          .select('available_credits, primary_category, portfolio_links, bio, skills')
-          .eq('user_email', email)
-          .single()
-
+        const { data: profile } = await supabaseSniperAdmin.from('sniper_profiles').select('available_credits, primary_category, portfolio_links, bio, skills').eq('user_email', email).single()
         if (!profile) return NextResponse.json({ error: "Profile not found" }, { status: 404 })
 
         const currentCredits = profile.available_credits || 0
@@ -63,16 +47,9 @@ export async function POST(request: Request) {
         
         const userCategory = (profile.primary_category || 'All Categories').toLowerCase().trim();
 
-        // 2. Fetch ALL Global Jobs 
-        const { data: allGlobalJobs, error: fetchError } = await supabaseAdmin
-          .from('global_upwork_jobs')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(1000) 
-          
+        const { data: allGlobalJobs, error: fetchError } = await supabaseAdmin.from('global_upwork_jobs').select('*').order('created_at', { ascending: false }).limit(1000) 
         if (fetchError || !allGlobalJobs) throw fetchError
 
-        // 3. Category Filter
         let matchedGlobalJobs = allGlobalJobs;
         if (userCategory !== 'all categories') {
             matchedGlobalJobs = allGlobalJobs.filter(job => {
@@ -81,77 +58,48 @@ export async function POST(request: Request) {
             });
         }
 
-        // 4. Filter out jobs the user ALREADY unlocked 
-        const { data: userUnlockedJobs } = await supabaseAdmin
-          .from('upwork_jobs')
-          .select('external_link')
-          .eq('user_email', email)
-
+        const { data: userUnlockedJobs } = await supabaseAdmin.from('upwork_jobs').select('external_link').eq('user_email', email)
         const unlockedLinks = new Set((userUnlockedJobs || []).map(j => j.external_link))
         const freshJobs = matchedGlobalJobs.filter(job => !unlockedLinks.has(job.external_link))
 
         if (freshJobs.length === 0) {
-          return NextResponse.json({ 
-            error: `No targets available for "${profile.primary_category}" right now. We have searched older databases as well. Please wait for the next extraction.` 
-          }, { status: 404 })
+          return NextResponse.json({ error: `No targets available for "${profile.primary_category}" right now.` }, { status: 404 })
         }
 
-        // 5. Calculate affordable count
         const affordableCount = Math.min(freshJobs.length, Math.floor(currentCredits / 100), targets);
         if (affordableCount === 0) return NextResponse.json({ error: "Insufficient credits." }, { status: 400 })
 
-        // අර Vercel ලෙඩේ එන්නේ නෑ, මොකද මේක තත්පර 1න් Raw Jobs ටික Frontend එකට යවනවා
-        return NextResponse.json({ 
-            success: true, 
-            rawJobs: freshJobs.slice(0, affordableCount),
-            profile: profile,
-            currentCredits: currentCredits
-        })
+        return NextResponse.json({ success: true, rawJobs: freshJobs.slice(0, affordableCount), profile, currentCredits })
     }
 
     // ==============================================================
-    // STEP 2: SAVE FINAL PROPOSALS AND DEDUCT CREDITS
+    // STEP 2: SAVE SINGLE JOB (Called by Frontend one by one)
     // ==============================================================
-    if (action === 'save_and_deduct') {
-        const { generatedJobs, expectedCost } = body;
-        
-        if (!generatedJobs || generatedJobs.length === 0) {
-            return NextResponse.json({ error: "No jobs generated by client." }, { status: 400 });
-        }
+    if (action === 'save_single_job') {
+        const { generatedJob } = body;
+        if (!generatedJob) return NextResponse.json({ error: "No job provided." }, { status: 400 });
 
-        // Double check credits securely on server before deducting
-        const { data: profile } = await supabaseSniperAdmin
-          .from('sniper_profiles')
-          .select('available_credits')
-          .eq('user_email', email)
-          .single()
-
+        // Security: Check credits for each single job
+        const { data: profile } = await supabaseSniperAdmin.from('sniper_profiles').select('available_credits').eq('user_email', email).single()
         const currentCredits = profile?.available_credits || 0
-        if (currentCredits < expectedCost) {
-            return NextResponse.json({ error: "Insufficient credits during save." }, { status: 400 })
-        }
+        
+        if (currentCredits < 100) return NextResponse.json({ error: "Insufficient credits." }, { status: 400 })
 
-        // Save Custom Personalized Jobs
-        const { error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(generatedJobs)
+        // Save Job
+        const { error: insertError } = await supabaseAdmin.from('upwork_jobs').insert([generatedJob])
         if (insertError) throw insertError
 
-        // Deduct Credits 
-        const newCredits = currentCredits - expectedCost
+        // Deduct 100 Credits
+        const newCredits = currentCredits - 100;
         await supabaseSniperAdmin.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
 
-        return NextResponse.json({ 
-          success: true, 
-          newCredits: newCredits,
-          unlockedCount: generatedJobs.length,
-          deductedCredits: expectedCost,
-          message: `Successfully generated and pulled ${generatedJobs.length} targets!`
-        })
+        return NextResponse.json({ success: true, newCredits })
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 
   } catch (error: any) {
-    console.error("Sniper Deployment API Error:", error)
+    console.error("Sniper API Error:", error)
     return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 })
   }
 }
