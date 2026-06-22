@@ -3,6 +3,23 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 
+// 🔥 HELPER: Safely extract URL from database JSON or String
+function extractPortfolioUrl(portfolioData: any): string {
+  if (!portfolioData || portfolioData === 'N/A') return "";
+  try {
+    // Try parsing if it's a JSON string like [{"name":"Link 1","url":"https..."}]
+    const parsed = typeof portfolioData === 'string' ? JSON.parse(portfolioData) : portfolioData;
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      // Return the first actual URL found
+      return parsed[0].url || parsed[0].link || parsed[0].name || "";
+    }
+  } catch (e) {
+    // If it's not JSON, just a comma separated string "link1.com, link2.com"
+    return typeof portfolioData === 'string' ? portfolioData.split(',')[0].trim() : "";
+  }
+  return "";
+}
+
 // 🔥 3-TIER FAIL-SAFE AI ENGINE
 async function generatePersonalizedProposal(job: any, profile: any) {
   const prompt = `You are a master direct-response copywriter and an expert in "${profile.primary_category}". Your goal is to write a highly persuasive, results-focused cover letter that a top 1% freelancer can copy and paste to get an interview.
@@ -146,7 +163,9 @@ export async function POST(request: Request) {
     if (currentCredits < 100) return NextResponse.json({ error: "Insufficient credits." }, { status: 400 })
     
     const userCategory = (profile.primary_category || 'All Categories').toLowerCase().trim();
-    const userPortfolio = profile.portfolio_links || '';
+    
+    // 🔥 Use the new helper function to cleanly extract the URL
+    const safePortfolioUrl = extractPortfolioUrl(profile.portfolio_links);
 
     // 2. Fetch Jobs
     const { data: allGlobalJobs, error: fetchError } = await supabaseAdmin.from('global_upwork_jobs').select('*').order('created_at', { ascending: false }).limit(1000) 
@@ -179,11 +198,12 @@ export async function POST(request: Request) {
         const aiData = await generatePersonalizedProposal(job, profile);
         
         let finalCoverLetter = aiData.cover_letter || "";
-        if (userPortfolio && userPortfolio !== 'N/A') {
-            const firstLink = userPortfolio.split(',')[0].trim();
-            finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, firstLink);
+        
+        // 🔥 Replace placeholder with proper URL (or fallback to "my Upwork profile")
+        if (safePortfolioUrl) {
+            finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, safePortfolioUrl);
         } else {
-            finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
+            finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "my Upwork profile");
         }
 
         return {
@@ -214,7 +234,7 @@ export async function POST(request: Request) {
       })
     );
 
-    // 4. 🔥 Save and SELECT the inserted data (So we can return it instantly!)
+    // 4. Save and SELECT the inserted data
     const { data: insertedJobs, error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(processedJobsRaw).select()
     if (insertError) throw insertError
 
@@ -227,7 +247,7 @@ export async function POST(request: Request) {
       newCredits: newCredits,
       unlockedCount: processedJobsRaw.length,
       deductedCredits: actualCost,
-      insertedJobs: insertedJobs, // 🔥 We send the new jobs directly back to the frontend!
+      insertedJobs: insertedJobs, 
       message: `Successfully generated and pulled ${processedJobsRaw.length} targets!`
     })
 
