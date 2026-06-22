@@ -227,7 +227,7 @@ export default function UpworkSniperApp() {
     }
   }, []) 
 
-  // 🔥 THE DISTRIBUTED DEPLOYMENT LOGIC (PLAN A)
+  // 🔥 THE DISTRIBUTED DEPLOYMENT LOGIC WITH SEQUENTIAL QUEUE
   const handleConfirmDeployment = async () => {
     const expectedCost = targetCount * 100; 
     
@@ -265,17 +265,18 @@ export default function UpworkSniperApp() {
 
       const { rawJobs, profile } = dataRaw;
 
-      // Step 2: Use Local Browser to Generate AI (Bypass Limits)
-      setDeployStatusText(`Distributed AI Nodes Active. Processing ${rawJobs.length} targets...`);
+      // Step 2: Sequential Queue Process (Bypass IP Limits!)
+      const processedJobsRaw = [];
+      const userPortfolio = profile.portfolio_links || '';
       
-      // We can use Promise.all here because it's running from the user's unique IP!
-      const processedJobsRaw = await Promise.all(
-        rawJobs.map(async (job: any) => {
-          const aiData = await generatePersonalizedProposal(job, profile);
-          if (!aiData) return null;
-
+      for (let i = 0; i < rawJobs.length; i++) {
+        const job = rawJobs[i];
+        setDeployStatusText(`Extracting target ${i + 1} of ${rawJobs.length}...`);
+        
+        const aiData = await generatePersonalizedProposal(job, profile);
+        
+        if (aiData) {
           let finalCoverLetter = aiData.cover_letter || "";
-          const userPortfolio = profile.portfolio_links || '';
           if (userPortfolio && userPortfolio !== 'N/A') {
               const firstLink = userPortfolio.split(',')[0].trim();
               finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, firstLink);
@@ -283,7 +284,7 @@ export default function UpworkSniperApp() {
               finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, "");
           }
 
-          return {
+          processedJobsRaw.push({
             user_email: userEmail,
             job_title: job.job_title,
             category: job.category,
@@ -307,24 +308,27 @@ export default function UpworkSniperApp() {
             client_psychology: aiData.client_psychology,
             first_line_hook: aiData.first_line_hook,
             is_unlocked: true 
-          };
-        })
-      );
+          });
+        }
+        
+        // 🔥 Add 1.5s delay between requests to avoid rate limits
+        if (i < rawJobs.length - 1) {
+          await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+      }
 
-      const validJobs = processedJobsRaw.filter(j => j !== null);
-
-      if (validJobs.length === 0) {
+      if (processedJobsRaw.length === 0) {
         throw new Error("AI engine failed to connect from this network. Please try again.");
       }
 
       // Step 3: Save and Deduct
-      setDeployStatusText(`Saving ${validJobs.length} structured payloads to your vault...`);
-      const finalCost = validJobs.length * 100;
+      setDeployStatusText(`Saving ${processedJobsRaw.length} structured payloads to your vault...`);
+      const finalCost = processedJobsRaw.length * 100;
 
       const resSave = await fetch('/api/deploy-sniper', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'save_and_deduct', generatedJobs: validJobs, expectedCost: finalCost })
+        body: JSON.stringify({ action: 'save_and_deduct', generatedJobs: processedJobsRaw, expectedCost: finalCost })
       });
       const dataSave = await resSave.json();
 
@@ -337,7 +341,7 @@ export default function UpworkSniperApp() {
         show: true, 
         type: 'success', 
         title: 'Targets Acquired!', 
-        message: 'The sniper engine successfully extracted new payloads to your dashboard.',
+        message: 'The distributed AI engine successfully extracted new payloads.',
         count: dataSave.unlockedCount,
         cost: dataSave.deductedCredits
       });
