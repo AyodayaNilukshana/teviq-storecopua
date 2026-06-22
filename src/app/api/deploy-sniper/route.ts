@@ -3,8 +3,8 @@ import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { createClient } from '@supabase/supabase-js'
 
-// 🔥 Helper Function to generate Hyper-Personalized Proposals via text.pollinations.ai
-async function generatePersonalizedProposal(job: any, profile: any) {
+// 🔥 Ultra-Fast, Block-Resistant AI Generator (With Auto-Retry)
+async function generatePersonalizedProposal(job: any, profile: any, retryCount = 0): Promise<any> {
   const prompt = `You are a master direct-response copywriter and an expert in "${profile.primary_category}". Your goal is to write a highly persuasive, results-focused cover letter that a top 1% freelancer can copy and paste to get an interview.
 
 CLIENT'S JOB POSTING:
@@ -48,6 +48,7 @@ Return ONLY a valid JSON object matching exactly this structure:
 }`;
 
   try {
+    // 🔥 FIX: Clean, correct URL. No brackets!
     const res = await fetch("https://text.pollinations.ai/openai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -58,7 +59,9 @@ Return ONLY a valid JSON object matching exactly this structure:
       })
     });
 
-    if (!res.ok) throw new Error(`API returned status: ${res.status}`);
+    if (!res.ok) {
+      throw new Error(`API Rate Limit or Server Error: ${res.status}`);
+    }
     
     const data = await res.json();
     let text = data?.choices?.[0]?.message?.content || "";
@@ -69,13 +72,19 @@ Return ONLY a valid JSON object matching exactly this structure:
     
     if (startIndex !== -1 && endIndex !== -1 && endIndex > startIndex) {
         text = text.substring(startIndex, endIndex + 1);
+        return JSON.parse(text);
     } else {
-        throw new Error("No JSON object found in AI response");
+        throw new Error("No JSON found in response");
     }
-
-    return JSON.parse(text);
   } catch (error) {
-    console.error("AI Generation Error for job:", job.job_title, error);
+    // 🔥 AUTO-RECOVERY: Block වුණොත් හරි අවුලක් ගියොත් තත්පර 3ක් ඉඳලා ආයෙත් Try කරනවා! (උපරිම 3 පාරක්)
+    if (retryCount < 3) {
+        console.log(`⚠️ AI Attempt ${retryCount + 1} failed for ${job.job_title}. Retrying in 3 seconds...`);
+        // Wait for 3 seconds before trying again
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        return generatePersonalizedProposal(job, profile, retryCount + 1);
+    }
+    console.error("❌ AI Generation completely failed for job:", job.job_title, error);
     return null; 
   }
 }
@@ -172,7 +181,7 @@ export async function POST(request: Request) {
 
     const jobsToUnlock = freshJobs.slice(0, affordableCount);
 
-    // 6. 🔥 THE MAGIC: Generate proposals SEQUENTIALLY to prevent Rate Limits!
+    // 6. 🔥 THE MAGIC: Generate proposals SEQUENTIALLY with a Queue!
     const processedJobsRaw = [];
     
     for (const job of jobsToUnlock) {
@@ -215,7 +224,7 @@ export async function POST(request: Request) {
         });
       }
       
-      // 🔥 Delay between requests (1.5 seconds) so Free API doesn't block us!
+      // 🔥 SMART QUEUE: තත්පර 1.5ක පරතරයක් තියලා ඊළඟ එක යවනවා (Block වෙන එක 100% ක් නතර කරන්න)
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
 
