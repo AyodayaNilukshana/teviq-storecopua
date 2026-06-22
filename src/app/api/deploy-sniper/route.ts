@@ -63,9 +63,10 @@ Return ONLY a valid JSON object matching exactly this structure:
     const data = await res.json();
     let text = data?.choices?.[0]?.message?.content || "";
     
-    // 🔥 BUG FIX: Safely remove markdown code blocks without breaking the code syntax!
-    const codeMarker = '`' + '`' + '`'; 
-    text = text.replace(new RegExp(codeMarker + 'json', 'g'), '').replace(new RegExp(codeMarker, 'g'), '').trim();
+    // 🔥 BUG FIX: Safely remove markdown code blocks without regular expressions
+    text = text.replace("```json", "");
+    text = text.replace("```", "");
+    text = text.trim();
     
     return JSON.parse(text);
   } catch (error) {
