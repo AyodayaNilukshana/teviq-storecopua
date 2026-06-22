@@ -7,20 +7,17 @@ import { createClient } from '@supabase/supabase-js'
 function extractPortfolioUrl(portfolioData: any): string {
   if (!portfolioData || portfolioData === 'N/A') return "";
   try {
-    // Try parsing if it's a JSON string like [{"name":"Link 1","url":"https..."}]
     const parsed = typeof portfolioData === 'string' ? JSON.parse(portfolioData) : portfolioData;
     if (Array.isArray(parsed) && parsed.length > 0) {
-      // Return the first actual URL found
       return parsed[0].url || parsed[0].link || parsed[0].name || "";
     }
   } catch (e) {
-    // If it's not JSON, just a comma separated string "link1.com, link2.com"
     return typeof portfolioData === 'string' ? portfolioData.split(',')[0].trim() : "";
   }
   return "";
 }
 
-// 🔥 3-TIER FAIL-SAFE AI ENGINE
+// 🔥 STRICTLY GROQ AI ENGINE (NO FALLBACKS - WILL THROW EXACT ERROR IF FAILED)
 async function generatePersonalizedProposal(job: any, profile: any) {
   const prompt = `You are a master direct-response copywriter and an expert in "${profile.primary_category}". Your goal is to write a highly persuasive, results-focused cover letter that a top 1% freelancer can copy and paste to get an interview.
 
@@ -59,75 +56,39 @@ Return ONLY a valid JSON object matching exactly this structure:
   "first_line_hook": "Hook here..."
 }`;
 
-  // ⚡ TIER 1: GROQ LPU ENGINE (Ultra Fast)
-  if (process.env.GROQ_API_KEY) {
-    try {
-      const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${process.env.GROQ_API_KEY}`,
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          model: "llama3-8b-8192", 
-          messages: [{ role: "user", content: prompt }],
-          response_format: { type: "json_object" } 
-        })
-      });
+  const apiKey = process.env.GROQ_API_KEY;
 
-      if (groqRes.ok) {
-        const groqData = await groqRes.json();
-        return JSON.parse(groqData.choices[0].message.content);
-      }
-    } catch (e) {
-      console.warn("Groq Error, failing over to Tier 2...", e);
-    }
+  if (!apiKey || apiKey.trim() === "") {
+    throw new Error("GROQ API Key is missing. Please add GROQ_API_KEY to your .env file.");
   }
 
-  // 🛡️ TIER 2: POLLINATIONS FREE API (Backup)
+  const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Authorization": `Bearer ${apiKey}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model: "llama3-8b-8192", // Super fast Groq Model
+      messages: [{ role: "user", content: prompt }],
+      response_format: { type: "json_object" } 
+    })
+  });
+
+  // 🔥 Explicitly capture and throw Groq errors
+  if (!groqRes.ok) {
+    const errorData = await groqRes.json().catch(() => ({}));
+    console.error("Groq API Rejected:", errorData);
+    throw new Error(`Groq AI Error: ${errorData?.error?.message || groqRes.statusText || 'Failed to connect to Groq'}`);
+  }
+
+  const groqData = await groqRes.json();
+  
   try {
-    const polRes = await fetch("https://text.pollinations.ai/openai", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages: [{ role: "user", content: prompt }],
-        jsonMode: true,
-        model: "gpt-4o"
-      })
-    });
-
-    if (polRes.ok) {
-      const polData = await polRes.json();
-      let text = polData?.choices?.[0]?.message?.content || "";
-      const startIndex = text.indexOf('{');
-      const endIndex = text.lastIndexOf('}');
-      if (startIndex !== -1 && endIndex !== -1 && endIndex > startIndex) {
-          return JSON.parse(text.substring(startIndex, endIndex + 1));
-      }
-    }
-  } catch (error) {
-    console.warn("Pollinations Error, failing over to Tier 3...", error);
+    return JSON.parse(groqData.choices[0].message.content);
+  } catch (parseError) {
+    throw new Error("Groq AI returned invalid formatting. Please try again.");
   }
-
-  // 🧱 TIER 3: ABSOLUTE HARDCODED FALLBACK
-  const safeSkills = profile.skills ? profile.skills.substring(0, 50) : 'your specific expertise';
-  return {
-    "smart_pricing": "Budget Match",
-    "client_flags": "🟢 Verified Target",
-    "questions": ["Could you clarify the main objective for the first phase of this project?"],
-    "cover_letter": `Most freelancers focus on basic execution, but based on your description for "${job.job_title}", you need someone who drives actual results.\n\nWith my background in ${profile.primary_category} and skills in ${safeSkills}..., I can handle this efficiently and professionally without you needing to micromanage the process.\n\nHere is my relevant work: [Insert Link to Portfolio]\n\nLet's discuss how we can get started immediately.`,
-    "opportunity_score": 75,
-    "opportunity_reasons": ["Matches your primary category"],
-    "win_probability": 70,
-    "win_reasons": ["Strong professional approach"],
-    "competition_level": "Medium",
-    "budget_reality": "Fair",
-    "best_time_to_apply": "Immediately",
-    "urgency_level": "Normal",
-    "scope_creep_risk": 15,
-    "client_psychology": "Client is looking for a reliable expert.",
-    "first_line_hook": `I noticed you are looking for an expert in ${profile.primary_category}.`
-  };
 }
 
 export async function POST(request: Request) {
@@ -164,7 +125,7 @@ export async function POST(request: Request) {
     
     const userCategory = (profile.primary_category || 'All Categories').toLowerCase().trim();
     
-    // 🔥 Use the new helper function to cleanly extract the URL
+    // Extract clean URL
     const safePortfolioUrl = extractPortfolioUrl(profile.portfolio_links);
 
     // 2. Fetch Jobs
@@ -192,14 +153,15 @@ export async function POST(request: Request) {
 
     const jobsToUnlock = freshJobs.slice(0, affordableCount);
 
-    // 3. Generate Proposals Server-Side
+    // 3. Generate Proposals Server-Side (WITH STRICT GROQ)
     const processedJobsRaw = await Promise.all(
       jobsToUnlock.map(async (job) => {
+        // 🔥 This will now THROW an error if Groq fails, stopping the whole process safely.
         const aiData = await generatePersonalizedProposal(job, profile);
         
         let finalCoverLetter = aiData.cover_letter || "";
         
-        // 🔥 Replace placeholder with proper URL (or fallback to "my Upwork profile")
+        // Clean Portfolio Replacement
         if (safePortfolioUrl) {
             finalCoverLetter = finalCoverLetter.replace(/\[Insert Link to Portfolio\]/g, safePortfolioUrl);
         } else {
@@ -234,10 +196,11 @@ export async function POST(request: Request) {
       })
     );
 
-    // 4. Save and SELECT the inserted data
+    // 4. Save to Database
     const { data: insertedJobs, error: insertError } = await supabaseAdmin.from('upwork_jobs').insert(processedJobsRaw).select()
     if (insertError) throw insertError
 
+    // 5. Deduct Credits
     const actualCost = processedJobsRaw.length * 100;
     const newCredits = currentCredits - actualCost
     await supabaseSniperAdmin.from('sniper_profiles').update({ available_credits: newCredits }).eq('user_email', email)
@@ -253,6 +216,7 @@ export async function POST(request: Request) {
 
   } catch (error: any) {
     console.error("Sniper Deployment API Error:", error)
+    // 🔥 Send the exact Groq error back to the frontend Modal!
     return NextResponse.json({ error: error.message || "Internal server error" }, { status: 500 })
   }
 }
